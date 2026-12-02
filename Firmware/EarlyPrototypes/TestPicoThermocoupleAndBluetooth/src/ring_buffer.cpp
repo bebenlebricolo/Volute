@@ -212,6 +212,11 @@ RingBuffer::RingBuffer(RingBufferSample* buf, uint32_t buf_size) :
             return RING_BUFFER_ERROR;
         }
 
+        if(direction != FORWARD && direction != BACKWARD)
+        {
+            return RING_BUFFER_ERROR; // Invalid direction
+        }
+
         if(count == 0)
         {
             result->num_samples = 0;

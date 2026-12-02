@@ -36,8 +36,10 @@ static const bool     DEBUG_RAW        = true;           // append the raw MAX66
 
 // Ring buffer configuration
 static const uint32_t RING_BUFFER_SIZE = 7200; // 30 minutes of samples at 4 Hz (7200 samples) -> 86400 bytes in RAM (12 bytes per sample)
-
-
+// Ring buffer allocation: static storage in RAM, no dynamic allocation (no malloc/free).
+// The buffer is initialized at boot and never freed.
+static RingBufferSample ring_buffer_storage[RING_BUFFER_SIZE];
+static RingBuffer ring_buffer(ring_buffer_storage, RING_BUFFER_SIZE);
 
 // Hardware SPI driver for the two temperature probes using MAX6675 chip (MbedSPI ctor takes Arduino pin numbers).
 arduino::MbedSPI spi_bus(PIN_MAX_MISO, PIN_MAX_MOSI, PIN_MAX_SCK);

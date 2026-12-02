@@ -7,7 +7,7 @@
  * @brief Temperature sample structure,
  *  holds both the corrected and uncorrected temperature readings for a single probe.
  */
-struct TempSample
+struct TemperatureSample
 {
   /**
    * @brief Corrected temperature in its final unit (Celsius/Fahrenheit) after calibration
@@ -48,8 +48,8 @@ struct RingBufferSample
    * The next 2 bits are used to encode 1/4 second increments, allowing us to have a resolution of 0.25 seconds (4 Hz) for the timestamp.
    */
   uint16_t timestamp;
-  TempSample probe_1; // Corrected and uncorrected temperature readings for probe 1
-  TempSample probe_2; // Corrected and uncorrected temperature readings for probe 2
+  TemperatureSample probe_1; // Corrected and uncorrected temperature readings for probe 1
+  TemperatureSample probe_2; // Corrected and uncorrected temperature readings for probe 2
 };
 
 

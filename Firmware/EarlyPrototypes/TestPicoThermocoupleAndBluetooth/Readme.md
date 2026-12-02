@@ -41,3 +41,14 @@ TEMP,3470.40,21.25,raw=0x2a8
 
 A bit of a mess of wires ... :smile:
 ![](pictures/bottom_view.jpg)
+
+# Host unit tests
+The ring buffer library (`src/ring_buffer.*`) has unit tests that run on the host PC, no hardware needed:
+
+```sh
+pio test -e native
+```
+
+They live in `test/test_ring_buffer/` and use the Unity framework through the `native` environment
+(see `platformio.ini`). They are excluded from the physical `pico` environment via `test_ignore`,
+so `pio test -e pico` keeps targeting the board only.
