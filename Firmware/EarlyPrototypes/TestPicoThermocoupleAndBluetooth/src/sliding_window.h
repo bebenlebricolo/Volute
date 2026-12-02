@@ -41,6 +41,10 @@ struct SlidingWindow
    * If the new size is larger than the maximum allowed size, the function will return false and not change the size.
    * If the new size is larger than the current size, it'll grow linearly until reaching the new size, and then start overwriting the oldest samples.
    * If the new size is smaller than the current size, it'll shrink all at once, discarding the oldest samples to fit the new size.
+   * @note new_size == 0 is rejected (returns false): a zero-size window would break smooth().
+   * @note Existing samples are preserved on resize, so the output of smooth() is disturbed as little as possible:
+   *       growing keeps the whole window (sum and average are untouched until the window fills up to the new size),
+   *       shrinking keeps the newest samples and only subtracts the discarded ones from the running sum (no full recompute).
    * @param new_size The new maximum size for the sliding window.
    * @return bool True if the size was set successfully, false otherwise.
    */

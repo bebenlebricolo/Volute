@@ -1,6 +1,9 @@
 #include <Arduino.h>
 #include <SPI.h>
 
+#include "data.h"
+#include "ring_buffer.h"
+
 // ---------------------------------------------------------------------------
 // Pinout
 // ---------------------------------------------------------------------------
@@ -39,7 +42,8 @@ static const uint32_t RING_BUFFER_SIZE = 7200; // 30 minutes of samples at 4 Hz 
 // Ring buffer allocation: static storage in RAM, no dynamic allocation (no malloc/free).
 // The buffer is initialized at boot and never freed.
 static RingBufferSample ring_buffer_storage[RING_BUFFER_SIZE];
-static RingBuffer ring_buffer(ring_buffer_storage, RING_BUFFER_SIZE);
+// Note: qualified with :: because Arduino.h pulls in arduino::RingBuffer, which would be ambiguous.
+static ::RingBuffer ring_buffer(ring_buffer_storage, RING_BUFFER_SIZE);
 
 // Hardware SPI driver for the two temperature probes using MAX6675 chip (MbedSPI ctor takes Arduino pin numbers).
 arduino::MbedSPI spi_bus(PIN_MAX_MISO, PIN_MAX_MOSI, PIN_MAX_SCK);
