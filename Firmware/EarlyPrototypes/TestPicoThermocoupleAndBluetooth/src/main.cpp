@@ -33,13 +33,20 @@ static const uint32_t READ_INTERVAL_MS = 250;            // 4 Hz = max rate of t
 static const uint32_t SPI_CLOCK_HZ     = 100000;         // 100 kHz: gentle on long Dupont cables (MAX6675 allows up to 4.3 MHz)
 static const bool     DEBUG_RAW        = true;           // append the raw MAX6675 frame to TEMP lines (debug)
 
+
+// Ring buffer configuration
+static const uint32_t RING_BUFFER_SIZE = 7200; // 30 minutes of samples at 4 Hz (7200 samples) -> 86400 bytes in RAM (12 bytes per sample)
+
+
+
 // Hardware SPI driver for the two temperature probes using MAX6675 chip (MbedSPI ctor takes Arduino pin numbers).
 arduino::MbedSPI spi_bus(PIN_MAX_MISO, PIN_MAX_MOSI, PIN_MAX_SCK);
 
 // ---------------------------------------------------------------------------
 // Logging: every line goes to the USB serial port AND to the HC-06
 // ---------------------------------------------------------------------------
-static void logBoth(const String& line) {
+static void logBoth(const String& line)
+{
   Serial.println(line);   // USB CDC (Serial monitor)
   Serial1.println(line);  // HC-06 in data mode -> paired Bluetooth device
 }
