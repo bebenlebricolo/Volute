@@ -7,6 +7,10 @@ const uint16_t SLIDING_WINDOW_BUFFER_SIZE = 5; // Maximum size of the sliding wi
 
 /**
  * @brief Sliding window structure for storing and managing a fixed number of samples.
+ *
+ * @note Concurrency contract: like RingBuffer, this structure is only safe under cooperative use —
+ * a single execution context (no ISRs, no RTOS threads) may touch it. It deliberately uses no
+ * synchronization primitives, to keep the code simple.
  */
 struct SlidingWindow
 {

@@ -3,6 +3,7 @@
 
 #include "data.h"
 #include "ring_buffer.h"
+#include "sliding_window.h"
 
 // ---------------------------------------------------------------------------
 // Pinout
@@ -44,6 +45,11 @@ static const uint32_t RING_BUFFER_SIZE = 7200; // 30 minutes of samples at 4 Hz 
 static RingBufferSample ring_buffer_storage[RING_BUFFER_SIZE];
 // Note: qualified with :: because Arduino.h pulls in arduino::RingBuffer, which would be ambiguous.
 static ::RingBuffer ring_buffer(ring_buffer_storage, RING_BUFFER_SIZE);
+static uint16_t ring_buffer_index = 0; // local sample index in the context of the ring buffer (wraps around at 65535)
+
+// Sliding windows
+static SlidingWindow sliding_window_probe_1; // sliding window for probe 1
+static SlidingWindow sliding_window_probe_2; // sliding window for probe 2
 
 // Hardware SPI driver for the two temperature probes using MAX6675 chip (MbedSPI ctor takes Arduino pin numbers).
 arduino::MbedSPI spi_bus(PIN_MAX_MISO, PIN_MAX_MOSI, PIN_MAX_SCK);
@@ -227,6 +233,11 @@ void loop()
   static float temp_1_celsius = 0.0f;
   static float temp_2_celsius = 0.0f;
 
+  // Smoothed out values for the two probes (stored as integer: Celsius * 100)
+  uint16_t probe_1_smoothed = 0;
+  uint16_t probe_2_smoothed = 0;
+
+
   if (now - lastRead >= READ_INTERVAL_MS)
   {
     lastRead = now;
@@ -245,7 +256,10 @@ void loop()
     {
       // Note: this will log a clean 0 if the MAX6675 is not connected at all (no one on the SPI bus) (raw=0x0000)
       temp_1_celsius = read_temperature_celsius(temp_1_raw);
-      logBoth(String("TEMP1,") + String(now / 1000.0, 2) + "," + String(temp_1_celsius, 2));
+      probe_1_smoothed = sliding_window_probe_1.smooth((uint16_t)(temp_1_celsius * 100)); // store as integer (Celsius * 100)
+      char buffer[64];
+      sprintf(buffer, "TEMP1,%lu,%.2f", now / 1000, probe_1_smoothed / 100.0);
+      logBoth(buffer);
     }
 
     if(temp_2_raw != 0x0000 && !temp_probe_connected(temp_2_raw))
@@ -256,7 +270,35 @@ void loop()
     {
       // Note: this will log a clean 0 if the MAX6675 is not connected at all (no one on the SPI bus) (raw=0x0000)
       temp_2_celsius = read_temperature_celsius(temp_2_raw);
-      logBoth(String("TEMP2,") + String(now / 1000.0, 2) + "," + String(temp_2_celsius, 2));
+      probe_2_smoothed = sliding_window_probe_2.smooth((uint16_t)(temp_2_celsius * 100)); // store as integer (Celsius * 100)
+
+      char buffer[64];
+      sprintf(buffer, "TEMP2,%lu,%.2f", now / 1000, probe_2_smoothed / 100.0);
+      logBoth(buffer);
+    }
+
+    // Handle temperature samples for both probes and store them in the ring buffer.
+    TemperatureSample probe_1_sample;
+    probe_1_sample.corrected = probe_1_smoothed; // store the smoothed value for probe 1
+    probe_1_sample.unfiltered = (uint16_t)(temp_1_celsius * 100); // store the raw value for probe 1
+
+    TemperatureSample probe_2_sample;
+    probe_2_sample.corrected = probe_2_smoothed; // store the smoothed value for probe 2
+    probe_2_sample.unfiltered = (uint16_t)(temp_2_celsius * 100); // store the raw value for probe 2
+
+    RingBufferSample ring_sample;
+    ring_sample.index = ring_buffer_index; // increment the local sample index (wraps around at 65535)
+    ring_sample.timestamp = (uint16_t)(now / 250); // store the timestamp in 1/4 second increments (4 Hz)
+    ring_sample.probe_1 = probe_1_sample;
+    ring_sample.probe_2 = probe_2_sample;
+
+    if (ring_buffer.push(ring_sample) != RING_BUFFER_OK)
+    {
+      // logBoth(String("ERROR,RING_BUFFER_FULL,") + String(now / 1000.0, 2));
+    }
+    else
+    {
+      ring_buffer_index++; // increment the local sample index for the next sample
     }
   }
 

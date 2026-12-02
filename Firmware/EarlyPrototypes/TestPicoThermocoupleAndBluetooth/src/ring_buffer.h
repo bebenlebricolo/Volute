@@ -48,6 +48,9 @@ struct RingBufferQueryResult
  * This structure does not manage memory allocation for the buffer itself; it expects a pre-allocated array of RingBufferSample
  * (e.g. `RingBufferSample storage[7200]; RingBuffer rb(storage, 7200);`).
  * The buffer is designed to hold a fixed number of samples, and when full, it will overwrite the oldest samples with new ones.
+ *
+ * @note Concurrency contract: this structure is only safe under cooperative use — a single execution
+ * context (no ISRs, no RTOS threads) may touch it. It deliberately uses no synchronization primitives.
  */
 struct RingBuffer
 {
