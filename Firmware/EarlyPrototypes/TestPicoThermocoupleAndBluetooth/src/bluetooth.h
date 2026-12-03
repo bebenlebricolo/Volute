@@ -48,20 +48,21 @@ enum BluetoothStatus
  */
 struct UartConfig
 {
-    uint32_t baud_rate = 115200;
+    uint32_t baud_rate = 9600;
     uint8_t uart_peripheral_index = 0;
 };
 
 /**
  * @brief Used to configure HC-05/06 modules (via UART)
  */
-struct SPPBluetoothDevice
+struct BluetoothSppDevice
 {
     UartConfig uart_config;
+    uint32_t at_command_baud = 9600;
     char pin_code[BLE_MAX_PIN_LENGTH] = "1234";
     char host_name[BLE_MAX_NAME_LENGTH] = "VOLUTE_PROTO";
 
-    SPPBluetoothDevice();
+    BluetoothSppDevice();
 
     /**
      * @brief Initialises UART connection and HC-0x module
@@ -95,7 +96,9 @@ struct SPPBluetoothDevice
     BluetoothStatus get_status();
 
     /**
-     * @brief sends data over the UART TX line to the Bluetooth device.
+     * @brief sends data over the UART TX line to the Bluetooth device and returns as soon as data is loaded.
+     * This function loads the data in a temporary buffer before offloading control to hardware peripherals.
+     * Use the process() function to keep the pump working.
      *
      * @param message payload (null-terminated string)
      * @param length length of the message
@@ -109,6 +112,17 @@ struct SPPBluetoothDevice
     BluetoothError send(const char* message, const uint16_t length);
 
     /**
+     * @brief Performs the various read/write operations and offloads
+     * tasks to hardware peripheral (including DMA) to remove stress from the CPU.
+     * It'll take care of loading/unloading peripheral registers and internal state machine handling.
+     *
+     * This method should be polled fast by client code to ensure data is processed in time.
+     *
+     * @return BluetoothError (OK most of the time)
+     */
+    BluetoothError process(void);
+
+    /**
      * @brief Checks the size of the data received in the RX UART buffer
      * @param capacity total length of the received message
      * @return BluetoothError
@@ -116,7 +130,8 @@ struct SPPBluetoothDevice
     BluetoothError get_new_data_length(uint16_t * const capacity);
 
     /**
-     * @brief Reads available data (UART RX'ed data) and copy it in provided buffer
+     * @brief Reads available data (UART RX'ed data) and copy it in provided buffer.
+     * Use the process() function to keep the pump working.
      *  Note that in case the received message is too long, you may have to issue consecutive "reads" and rebuild the message yourself.
      *  E.g: read 1 (reading 30 characters) -> destination buffer is full
      *       read 2 (reading the remaining 23 characters) -> destination buffer is filled with the characters and still has some spare room.
@@ -127,12 +142,16 @@ struct SPPBluetoothDevice
      * @param written how many bytes were copied in the destination buffer.
      * @return BluetoothError
      */
-    BluetoothError read(char** const buffer, const uint16_t dest_capacity, uint16_t * const written);
+    BluetoothError read(char* const buffer, const uint16_t dest_capacity, uint16_t * const written);
 
     /**
-     * @brief Clears the internal received data (ignoring the incoming buffer)
+     * @brief Clears the internal received data (ignoring the incoming buffer).
+     * This mostly clears the internal state, optionally zeroing the internal buffer.
+     *
+     * @param zero_buffer : if set, this function will set the whole internal buffer to 0.
+     * @return BluetoothError
      */
-    BluetoothError clear_received_data(void);
+    BluetoothError clear_received_data(bool zero_buffer);
 };
 
 /**
