@@ -1,6 +1,7 @@
-# Pico Reflow Oven
+# Volute project: another take at building a Reflow Oven controller
+<img style="float: left; margin: 0px 20px;" src="Artworks/logo_volute_circled.png" alt="Volute logo" width="130" align="center"/>
 
-My own version of a custom reflow oven, built around my former kitchen oven and whatever was in
+This is my own version of a custom reflow oven, built around my former kitchen oven and whatever was in
 the drawers. Hence the "frankenstein" style: this time I'm not sourcing components for a project,
 I'm building one from spare parts (plus a few things I still had to order).
 
@@ -8,7 +9,9 @@ I also reused a daughter board from a previous HV project ([NanoFridgeThermostat
 since it was designed as a self-contained opto-isolated triac switching board. A revisited
 schematic for this project lives in `Electronics/PicoReflowOven/`.
 
-## What is it for?
+<br>
+
+## Purpose and goals
 
 Reflowing custom PCBs in a 1500 W / 230 V convection oven that already has a high-temperature fan
 and 2 sets of heating elements (top + bottom) — forced convection keeps the heat distribution as
