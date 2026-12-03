@@ -4,6 +4,8 @@
 #include "data.h"
 #include "ring_buffer.h"
 #include "sliding_window.h"
+#include "config.h"
+#include "commands.h"
 
 // ---------------------------------------------------------------------------
 // Pinout
@@ -50,6 +52,10 @@ static uint16_t ring_buffer_index = 0; // local sample index in the context of t
 // Sliding windows
 static SlidingWindow sliding_window_probe_1; // sliding window for probe 1
 static SlidingWindow sliding_window_probe_2; // sliding window for probe 2
+
+
+// Firmware configuration (smoothing window size, sensor refresh rate, logging rate, working mode)
+static Config firmware_config;
 
 // Hardware SPI driver for the two temperature probes using MAX6675 chip (MbedSPI ctor takes Arduino pin numbers).
 arduino::MbedSPI spi_bus(PIN_MAX_MISO, PIN_MAX_MOSI, PIN_MAX_SCK);

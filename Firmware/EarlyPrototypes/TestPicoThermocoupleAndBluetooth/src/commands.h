@@ -2,14 +2,6 @@
 #define COMMAND_HEADER
 
 
-/**
- * @brief Depicts the various working modes of the Pico thermocouple logger.
- */
-enum WorkingModes
-{
-  AutoLogging = 0, // default: log temperature every READ_INTERVAL_MS
-  ServerMode, // log nothing, wait for a request from the Bluetooth (or USB/PC) host
-};
 
 enum Commands
 {

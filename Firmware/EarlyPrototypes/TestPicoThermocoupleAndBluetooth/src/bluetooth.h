@@ -1,0 +1,148 @@
+#ifndef BLUETOOTH_HEADER
+#define BLUETOOTH_HEADER
+
+#include <cstdint>
+
+#define BLE_MAX_NAME_LENGTH (32U)
+#define BLE_MAX_PIN_LENGTH (5U)
+
+/**
+ * @brief Embodies the various Bluetooth modes supported by the Pico thermocouple logger.
+ * @note Different bluetooth devices will behave differently and need to be handled using the appropriate mode.
+ *  The HC-O5/06 device family needs to be configured and programmed via UART, whereas the embedded Cypress Bluetooth chip in
+ *  raspberry pi pico W variants can expose a BLE endpoint.
+ *  Furthermore: HC-05/06 uses classic RFCOMM Bluetooth SPP profile which is not supported by iPhones (by design).
+ *  -> Using a Pico W is the only "easy" solution to expose a suitable bluetooth endpoint for both Android AND iPhones or other Apple devices.
+ */
+enum BluetoothMode
+{
+    BluetoothSerialProfile = 0, // Bluetooth Serial Port Profile (SPP) mode
+    BluetoothLowEnergy = 1,     // Bluetooth Low Energy (BLE) mode (only available via Pico W model with onboard BLE chip)
+};
+
+/**
+ * @brief Common error modes
+ */
+enum BluetoothError
+{
+    OK,                 // Operation succeeded
+    ARG,                // Argument error, usually invalid input
+    NOT_INITIALIZED,    // Device is not initialized yet and cannot handle commands/requests
+    FAILED,             // Operation failed
+    BUSY,               // Device is already busy, processing send/receive requests
+};
+
+/**
+ * @brief Provides various global bluetooth states
+ */
+enum BluetoothStatus
+{
+    Ready,              // Device is initialized and ready to accept payloads and commands
+    NotInitialized,     // Device has not been initialized yet
+    Busy,               // Device is currently busy processing data
+    NewDataAvailable,   // When new data has arrived on the bus; waiting to be decoded
+};
+
+/**
+ * @brief Tight UART configuration structure
+ */
+struct UartConfig
+{
+    uint32_t baud_rate = 115200;
+    uint8_t uart_peripheral_index = 0;
+};
+
+/**
+ * @brief Used to configure HC-05/06 modules (via UART)
+ */
+struct SPPBluetoothDevice
+{
+    UartConfig uart_config;
+    char pin_code[BLE_MAX_PIN_LENGTH] = "1234";
+    char host_name[BLE_MAX_NAME_LENGTH] = "VOLUTE_PROTO";
+
+    SPPBluetoothDevice();
+
+    /**
+     * @brief Initialises UART connection and HC-0x module
+     * @return BluetoothError
+     */
+    BluetoothError init();
+
+    /**
+     * @brief Change device name
+     *
+     * @param name new name
+     * @param length length of new name null-terminated string
+     * @return BluetoothError
+     */
+    BluetoothError change_name(const char* name, const uint8_t length);
+
+    /**
+     * @brief Change pincode for this Bluetooth device
+     *
+     * @param pin new pin code
+     * @param length length of the new pincode (null-terminated string)
+     * @return BluetoothError
+     */
+    BluetoothError change_pin(const char* pin, const uint8_t length);
+
+    /**
+     * @brief Reads internal bluetooth status.
+     * Makes sure the device is ready before attempting operations.
+     * @return BluetoothStatus
+     */
+    BluetoothStatus get_status();
+
+    /**
+     * @brief sends data over the UART TX line to the Bluetooth device.
+     *
+     * @param message payload (null-terminated string)
+     * @param length length of the message
+     * @return BluetoothError
+     *  - OK: command was processed and data is being sent.
+     *  - ARG: invalid arguments
+     *  - NOT_INITIALIZED: device should be initialized first
+     *  - FAILED: cannot send data (for an unknown reason)
+     *  - BUSY: device is already processing data and is currently busy, try again later.
+     */
+    BluetoothError send(const char* message, const uint16_t length);
+
+    /**
+     * @brief Checks the size of the data received in the RX UART buffer
+     * @param capacity total length of the received message
+     * @return BluetoothError
+     */
+    BluetoothError get_new_data_length(uint16_t * const capacity);
+
+    /**
+     * @brief Reads available data (UART RX'ed data) and copy it in provided buffer
+     *  Note that in case the received message is too long, you may have to issue consecutive "reads" and rebuild the message yourself.
+     *  E.g: read 1 (reading 30 characters) -> destination buffer is full
+     *       read 2 (reading the remaining 23 characters) -> destination buffer is filled with the characters and still has some spare room.
+     *      -> read 1 won't clear the 'NEW DATA AVAILABLE' flag
+     *      -> read 2 will clear the 'NEW DATA AVAILABLE'.
+     * @param buffer destination buffer pointer (must point to a contiguous array of N slots)
+     * @param dest_capacity destination buffer total capacity. If capacity is lower than received data, only the fitting data will be copied.
+     * @param written how many bytes were copied in the destination buffer.
+     * @return BluetoothError
+     */
+    BluetoothError read(char** const buffer, const uint16_t dest_capacity, uint16_t * const written);
+
+    /**
+     * @brief Clears the internal received data (ignoring the incoming buffer)
+     */
+    BluetoothError clear_received_data(void);
+};
+
+/**
+ * @brief Used to configure pico w cypress chip
+ */
+struct BleDevice
+{
+    char pin_code[5] = "1234";
+    char host_name[16] = "VOLUTE_PROTO";
+};
+
+
+#endif
