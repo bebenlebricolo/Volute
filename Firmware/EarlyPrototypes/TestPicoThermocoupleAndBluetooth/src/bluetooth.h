@@ -60,15 +60,47 @@ struct UartConfig
 };
 
 /**
+ * @brief Hardware abstraction contract for the SPP (HC-05/06) driver.
+ * The driver only touches the UART/DMA hardware through this ops table, which makes it
+ * testable on host by injecting a stub implementation. Pure C-compatible shape.
+ *
+ * All ops are called from the cooperative context only (never from an ISR), from within
+ * init() / update() / send().
+ */
+typedef struct SppHalOps
+{
+    /** @brief Configures the UART peripheral (GPIO pins, baud rate, FIFO). */
+    void (*uart_init)(uint8_t uart_peripheral_index, uint32_t baud_rate);
+
+    /** @brief Starts a circular DMA RX transfer into ring_buffer (ring_size bytes). */
+    void (*dma_rx_start)(uint8_t * ring_buffer, uint16_t ring_size);
+
+    /** @brief Current write offset (in bytes) of the circular RX DMA within the ring buffer. */
+    uint16_t (*dma_rx_write_pos)(void);
+
+    /** @brief Starts a DMA TX transfer of length bytes from buffer (buffer must stay valid while dma_tx_is_busy() is true). */
+    void (*dma_tx_start)(const uint8_t * buffer, uint16_t length);
+
+    /** @brief Returns true while the TX DMA transfer is still running. */
+    bool (*dma_tx_is_busy)(void);
+
+    /** @brief Uptime in milliseconds, used for AT command timeouts. */
+    uint32_t (*millis)(void);
+} SppHalOps;
+
+/**
  * @brief Used to configure HC-05/06 modules (via UART)
  *
  * @note Concurrency contract: this structure is only safe under cooperative use — a single execution
  *  context (no ISRs, no RTOS threads) may touch it. Call update() regularly from the main loop to keep
  *  the internal state machine and DMA transfers moving.
+ * @note This struct only carries configuration. Runtime state (buffers, DMA handles, status) is kept
+ *  file-local (static) in the implementation file; no dynamic allocation is ever used.
  */
 struct BluetoothSppDevice
 {
     UartConfig uart_config;
+    const SppHalOps * hal_ops = nullptr;    ///< Hardware ops table, must be set before init()
     uint32_t at_command_baud = 9600;
     char pin_code[BLE_MAX_PIN_LENGTH] = "1234";
     char host_name[BLE_MAX_NAME_LENGTH] = "VOLUTE_PROTO";
@@ -77,7 +109,10 @@ struct BluetoothSppDevice
 
     /**
      * @brief Initialises UART connection and HC-0x module
+     * @note hal_ops must point to a valid SppHalOps table before calling this function.
      * @return BluetoothError
+     *  - ARG: hal_ops is null
+     *  - FAILED: UART/DMA initialisation failed
      */
     BluetoothError init();
 
@@ -182,8 +217,7 @@ struct BluetoothSppDevice
  */
 struct BleDevice
 {
-    char pin_code[5] = "1234";
-    char host_name[16] = "VOLUTE_PROTO";
+   // To be defined later (different endpoint, different mechanism and protocol versions)
 };
 
 
