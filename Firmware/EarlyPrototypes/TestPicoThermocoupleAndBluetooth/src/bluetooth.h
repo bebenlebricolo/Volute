@@ -6,6 +6,12 @@
 #define BLE_MAX_NAME_LENGTH (32U)
 #define BLE_MAX_PIN_LENGTH (5U)
 
+/** @brief Max payload size accepted by BluetoothSppDevice::send() (internal TX buffer capacity). Larger payloads are rejected with ARG. */
+#define SPP_TX_BUFFER_SIZE (256U)
+
+/** @brief Capacity of the internal RX ring buffer. Bytes received while the buffer is full are discarded (see BluetoothError::OVERFLOW). */
+#define SPP_RX_BUFFER_SIZE (256U)
+
 /**
  * @brief Embodies the various Bluetooth modes supported by the Pico thermocouple logger.
  * @note Different bluetooth devices will behave differently and need to be handled using the appropriate mode.
@@ -29,6 +35,7 @@ enum BluetoothError
     ARG,                // Argument error, usually invalid input
     NOT_INITIALIZED,    // Device is not initialized yet and cannot handle commands/requests
     FAILED,             // Operation failed
+    OVERFLOW,           // Received data exceeded the internal RX buffer; some bytes were lost
     BUSY,               // Device is already busy, processing send/receive requests
 };
 
@@ -54,6 +61,10 @@ struct UartConfig
 
 /**
  * @brief Used to configure HC-05/06 modules (via UART)
+ *
+ * @note Concurrency contract: this structure is only safe under cooperative use — a single execution
+ *  context (no ISRs, no RTOS threads) may touch it. Call update() regularly from the main loop to keep
+ *  the internal state machine and DMA transfers moving.
  */
 struct BluetoothSppDevice
 {
@@ -91,20 +102,31 @@ struct BluetoothSppDevice
     /**
      * @brief Reads internal bluetooth status.
      * Makes sure the device is ready before attempting operations.
+     * @note Reflects the state as of the last update() call.
      * @return BluetoothStatus
      */
     BluetoothStatus get_status();
 
     /**
+     * @brief Queries the HC-0x link state via the AT+STATE? command.
+     * @note AT commands are only parsed while no SPP client is connected — once connected, the module
+     *  enters transparent passthrough and UART bytes are forwarded to the peer. For live connection
+     *  monitoring, solder the STATE pin instead.
+     * @param connected set to true when a Bluetooth client is currently connected
+     * @return BluetoothError
+     */
+    BluetoothError get_connection_state(bool * const connected);
+
+    /**
      * @brief sends data over the UART TX line to the Bluetooth device and returns as soon as data is loaded.
      * This function loads the data in a temporary buffer before offloading control to hardware peripherals.
-     * Use the process() function to keep the pump working.
+     * Use the update() function to keep the pump working.
      *
      * @param message payload (null-terminated string)
-     * @param length length of the message
+     * @param length length of the message (must not exceed SPP_TX_BUFFER_SIZE)
      * @return BluetoothError
      *  - OK: command was processed and data is being sent.
-     *  - ARG: invalid arguments
+     *  - ARG: invalid arguments, or length exceeds SPP_TX_BUFFER_SIZE
      *  - NOT_INITIALIZED: device should be initialized first
      *  - FAILED: cannot send data (for an unknown reason)
      *  - BUSY: device is already processing data and is currently busy, try again later.
@@ -120,18 +142,19 @@ struct BluetoothSppDevice
      *
      * @return BluetoothError (OK most of the time)
      */
-    BluetoothError process(void);
+    BluetoothError update(void);
 
     /**
      * @brief Checks the size of the data received in the RX UART buffer
-     * @param capacity total length of the received message
-     * @return BluetoothError
+     * @param capacity number of bytes currently available in the internal RX buffer (never exceeds SPP_RX_BUFFER_SIZE)
+     * @return BluetoothError (OVERFLOW if some bytes were discarded because the RX buffer was full)
      */
     BluetoothError get_new_data_length(uint16_t * const capacity);
 
     /**
      * @brief Reads available data (UART RX'ed data) and copy it in provided buffer.
-     * Use the process() function to keep the pump working.
+     * Use the update() function to keep the pump working.
+     * Pending data never exceeds SPP_RX_BUFFER_SIZE.
      *  Note that in case the received message is too long, you may have to issue consecutive "reads" and rebuild the message yourself.
      *  E.g: read 1 (reading 30 characters) -> destination buffer is full
      *       read 2 (reading the remaining 23 characters) -> destination buffer is filled with the characters and still has some spare room.
