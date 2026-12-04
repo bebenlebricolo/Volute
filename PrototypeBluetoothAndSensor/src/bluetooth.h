@@ -11,6 +11,11 @@
 
 #define BLE_HC_05_UART_EOL ("\r\n")
 
+// TEMP,3469.90,21.00,raw=0x2a0 -> 28 characters
+// 2048 is a bit shy of 68 lines
+#define BLE_MAX_TX_BUFFER_SIZE (2048U)
+#define BLE_MAX_RX_BUFFER_SIZE (1024U)
+
 // Time to wait after switching the HC-05 KEY/EN pin for the module to enter/leave the AT mode.
 #define BLE_HC_05_KEY_SETTLE_MS (100U)
 
@@ -24,16 +29,6 @@ enum BleDeviceKind
     BLE_PICOW_CYPRESS_CHIP  // Onboard Cypress bluetooth GATT Bluetooth LowEnergy device (only available on Raspberry Pi Pico W (V1))
 };
 
-
-/** @brief Max payload size accepted by BluetoothSppDevice::send()
- * (internal TX buffer capacity). Larger payloads are rejected with ARG.
- */
-#define SPP_TX_BUFFER_SIZE (256U)
-
-/** @brief Capacity of the internal RX ring buffer.
- * Bytes received while the buffer is full are discarded (see BluetoothError::OVERFLOW).
- */
-#define SPP_RX_BUFFER_SIZE (256U)
 
 /**
  * @brief Embodies the various Bluetooth modes supported by the Pico thermocouple logger.
@@ -204,7 +199,7 @@ struct BluetoothSppDevice
      * @param length length of new name null-terminated string
      * @return BluetoothError
      */
-    BluetoothError change_name(const char* name, const uint8_t length);
+    // BluetoothError change_name(const char* name, const uint8_t length);
 
     /**
      * @brief Change pincode for this Bluetooth device
@@ -213,7 +208,7 @@ struct BluetoothSppDevice
      * @param length length of the new pincode (null-terminated string)
      * @return BluetoothError
      */
-    BluetoothError change_pin(const char* pin, const uint8_t length);
+    // BluetoothError change_pin(const char* pin, const uint8_t length);
 
     /**
      * @brief Reads internal bluetooth status.
