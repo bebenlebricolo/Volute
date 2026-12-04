@@ -21,6 +21,64 @@
 // With this approach, the outer surface of the bluetooth driver will remain the same in user land and the logic
 // can be ported almost 1:1
 
+// ---------------------------------------------------------------------------
+// File-local helpers: forward declarations
+// ---------------------------------------------------------------------------
+// Prototypes are gathered here, grouped by concern, so the definitions below can be
+// read as a narrative (shared plumbing first, then the per-module flows) and reordered
+// freely without any "who is declared first" constraint.
+// The documentation lives with the definitions, not here.
+
+// ##################################################################################################
+// --- HC-0x shared plumbing (AT transport, readiness probe, STATE pin, baud conversion) ---
+// ##################################################################################################
+
+static BluetoothError hc_0x_send_at_cmd(const char* src_cmd,
+                                        const uint8_t src_length,
+                                        uint32_t timeout_ms,
+                                        /* out */ char * const response_buffer,
+                                        /* out */ uint8_t * const out_buf_length,
+                                        /* out */ uint8_t * const total_bytes_received);
+static BluetoothError hc_0x_check_ready(bool needs_termination);
+static BluetoothConnectionState hc_0x_probe_state_pin(int8_t state_pin);
+static bool hc_0x_baud_to_rate(BluetoothSppBaudRates baud, uint32_t * const out_baud);
+
+// ##################################################################################################
+// --- HC-06 (no command termination, no AT queries: write-only configuration) ---
+// ##################################################################################################
+
+static BluetoothConnectionState hc_06_probe_connection(void);
+static BluetoothError hc_06_apply_config(const char* ble_name, const char* ble_pin);
+static BluetoothError hc_06_set_baud(BluetoothSppBaudRates uart_baud);
+static BluetoothError hc_06_configure_found(BluetoothSppBaudRates uart_baud,
+                                            BluetoothSppBaudRates probe_baud,
+                                            const char* ble_name,
+                                            const char* ble_pin);
+static BluetoothError init_hc_06(BluetoothSppBaudRates init_baud,
+                                 BluetoothSppBaudRates uart_baud,
+                                 const char* ble_name,
+                                 const char* ble_pin,
+                                 int8_t state_pin);
+
+// ##################################################################################################
+// --- HC-05 ("\r\n" terminated commands, AT queries available, KEY/EN mode switch) ---
+// ##################################################################################################
+
+static bool hc_05_response_has_name(const char* response, uint8_t response_length, const char* name);
+static bool hc_05_response_has_uart(const char* response, uint8_t response_length, uint32_t baud_rate);
+static void hc_05_set_at_mode(int8_t key_en_pin, bool at_mode);
+static BluetoothError hc_05_apply_config(const char* ble_name, const char* ble_pin, uint32_t data_baud);
+static BluetoothError init_hc_05(BluetoothSppBaudRates config_baud,
+                                 BluetoothSppBaudRates data_baud,
+                                 const char* ble_name,
+                                 const char* ble_pin,
+                                 int8_t key_en_pin,
+                                 int8_t state_pin);
+
+// ##################################################################################################
+// ##################################################################################################
+// ##################################################################################################
+
 struct SppInternalState
 {
     BluetoothStatus status = BluetoothStatus::BLE_STATUS_NOT_INITIALIZED;
