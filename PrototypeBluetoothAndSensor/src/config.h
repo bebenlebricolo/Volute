@@ -2,7 +2,7 @@
 #define CONFIG_HEADER
 
 #include <stdint.h>
-#include "sliding_window.h"
+#include "filters/sliding_window.h"
 
 /**
  * @brief Depicts the various working modes of the Pico thermocouple logger.
