@@ -6,6 +6,23 @@
 #define BLE_MAX_NAME_LENGTH (32U)
 #define BLE_MAX_PIN_LENGTH (5U)
 
+#define BLE_UART_TX_TIMEOUT_MS (800U)
+#define BLE_HC_OX_BOOT_TIME_MS (800U)
+#define BLE_HC_05_INIT_BAUD (38400U)
+#define BLE_HC_06_INIT_BAUD (9600U)
+#define BLE_HC_05_UART_EOL ("\r\n")
+
+/**
+ * @brief Used to specify the kind of Bluetooth device we're trying to talk to
+ */
+enum BleDeviceKind
+{
+    BLE_SPP_HC_05,          // External HC_05 device (wired on the UART0)
+    BLE_SPP_HC_06,          // External HC_06 device (wired on the UART0)
+    BLE_PICOW_CYPRESS_CHIP  // Onboard Cypress bluetooth GATT Bluetooth LowEnergy device (only available on Raspberry Pi Pico W (V1))
+};
+
+
 /** @brief Max payload size accepted by BluetoothSppDevice::send()
  * (internal TX buffer capacity). Larger payloads are rejected with ARG.
  */
@@ -35,14 +52,20 @@ enum BluetoothMode
  */
 enum class BluetoothError : uint8_t
 {
-    OK,                 // Operation succeeded
-    ARG,                // Argument error, usually invalid input
-    INVALID_STATE,      // A command was issues while the device was in an invalid state
-    NOT_INITIALIZED,    // Device is not initialized yet and cannot handle commands/requests
-    FAILED,             // Operation failed
-    CMD_TIMEOUT,        // An outgoing command / data send could not be performed (timedout ?)
-    OVERFLOW,           // Received data exceeded the internal RX buffer; some bytes were lost
-    BUSY,               // Device is already busy, processing send/receive requests
+    BLE_ERROR_OK,                 // Operation succeeded
+    BLE_ERROR_ARG,                // Argument error, usually invalid input
+    BLE_ERROR_INVALID_STATE,      // A command was issues while the device was in an invalid state
+    BLE_ERROR_NOT_INITIALIZED,    // Device is not initialized yet and cannot handle commands/requests
+    BLE_ERROR_FAILED,             // Operation failed
+
+    /**
+     * An outgoing command / data send could not be performed (timedout ?)
+     * This can happen on HC-0x devices when they are either unreachable on the UART bus
+     * or if they are already paired and connected to a device (e.g. smartphone).
+     */
+    BLE_ERROR_CMD_TIMEOUT,
+    BLE_ERROR_OVERFLOW,           // Received data exceeded the internal RX buffer; some bytes were lost
+    BLE_ERROR_BUSY,               // Device is already busy, processing send/receive requests
 };
 
 /**
@@ -50,10 +73,10 @@ enum class BluetoothError : uint8_t
  */
 enum BluetoothStatus
 {
-    Ready,              // Device is initialized and ready to accept payloads and commands
-    NotInitialized,     // Device has not been initialized yet
-    Busy,               // Device is currently busy processing data
-    NewDataAvailable,   // When new data has arrived on the bus; waiting to be decoded
+    BLE_STATUS_READY,              // Device is initialized and ready to accept payloads and commands
+    BLE_STATUS_NOT_INITIALIZED,     // Device has not been initialized yet
+    BLE_STATUS_BUSY,               // Device is currently busy processing data
+    BLE_STATUS_NEW_DATA_AVAILABLE,   // When new data has arrived on the bus; waiting to be decoded
 };
 
 /**
@@ -61,7 +84,7 @@ enum BluetoothStatus
  */
 struct UartConfig
 {
-    uint32_t baud_rate = 9600;
+    uint32_t baud_rate = BLE_HC_06_INIT_BAUD;
     uint8_t uart_peripheral_index = 0;
 };
 
@@ -106,8 +129,9 @@ typedef struct SppHalOps
 struct BluetoothSppDevice
 {
     UartConfig uart_config;
+    BleDeviceKind device_kind; // Used to pick the correct SPP device (HC_05/HC_06)
     const SppHalOps * hal_ops = nullptr;    ///< Hardware ops table, must be set before init()
-    uint32_t at_command_baud = 9600;
+    uint32_t at_command_baud = BLE_HC_05_INIT_BAUD;
     char pin_code[BLE_MAX_PIN_LENGTH] = "1234";
     char host_name[BLE_MAX_NAME_LENGTH] = "VOLUTE_PROTO";
 
