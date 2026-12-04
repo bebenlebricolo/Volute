@@ -33,12 +33,14 @@ enum BluetoothMode
 /**
  * @brief Common error modes
  */
-enum BluetoothError
+enum class BluetoothError : uint8_t
 {
     OK,                 // Operation succeeded
     ARG,                // Argument error, usually invalid input
+    INVALID_STATE,      // A command was issues while the device was in an invalid state
     NOT_INITIALIZED,    // Device is not initialized yet and cannot handle commands/requests
     FAILED,             // Operation failed
+    CMD_TIMEOUT,        // An outgoing command / data send could not be performed (timedout ?)
     OVERFLOW,           // Received data exceeded the internal RX buffer; some bytes were lost
     BUSY,               // Device is already busy, processing send/receive requests
 };
