@@ -1,5 +1,5 @@
 # Volute project: another take at building a Reflow Oven controller
-<img style="float: left; margin: 0px 20px;" src="Artworks/logo_volute_circled.png" alt="Volute logo" width="130" align="center"/>
+<img style="float: left; margin: 0px 20px;" src="Artworks/logo_volute_circled.png" alt="Volute logo" width="130" />
 
 This is my own version of a custom reflow oven, built around my former kitchen oven and whatever was in
 the drawers. Hence the "frankenstein" style: this time I'm not sourcing components for a project,
