@@ -21,9 +21,11 @@ static const int8_t TEMP_PROBE_2_CS_PIN   = 17;  // GP17, physical pin 22 -> MAX
 static const int8_t PIN_MAX_MISO = 4;  // GP4, physical pin 6  -> MAX6675 SO  (SPI0 RX)
 static const int8_t PIN_MAX_MOSI = 19; // GP19, unused (MAX6675 has no data input)
 
-// Bluetooth SPP devices configuration
-static const int8_t HC_O5_KEY_EN_PIN = 6; // GP6 -> HC_05 KEY/EN pin (enters AT mode)
-static const int8_t HC_O5_BL_STATE_PIN = 7; //GP7 -> HC_05 bluetooth state pin (tells if the module is paired and listening on the Bluetooth End)
+// Bluetooth SPP devices configuration (HC-05 wiring).
+// Pure application-side knowledge: forwarded to the BluetoothSppDevice configuration
+// (key_en_pin / state_pin) when an HC-05 is used.
+static const int8_t HC_O5_KEY_EN_PIN = 6;     // GP6, physical pin 9  -> HC-05 KEY/EN (HIGH = AT mode)
+static const int8_t HC_O5_BL_STATE_PIN = 7;   // GP7, physical pin 10 -> HC-05 STATE (HIGH = client connected)
 
 static const int8_t STATUS_LED = 25; // GP25 -> onboard LED (power-on indicator)
 static const int8_t POWER_ON_LED = 14; // GP14, physical pin 19

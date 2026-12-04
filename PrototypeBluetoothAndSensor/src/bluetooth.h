@@ -11,6 +11,9 @@
 
 #define BLE_HC_05_UART_EOL ("\r\n")
 
+// Time to wait after switching the HC-05 KEY/EN pin for the module to enter/leave the AT mode.
+#define BLE_HC_05_KEY_SETTLE_MS (100U)
+
 /**
  * @brief Used to specify the kind of Bluetooth device we're trying to talk to
  */
@@ -76,6 +79,18 @@ enum BluetoothStatus
     BLE_STATUS_NOT_INITIALIZED,     // Device has not been initialized yet
     BLE_STATUS_BUSY,               // Device is currently busy processing data
     BLE_STATUS_NEW_DATA_AVAILABLE,   // When new data has arrived on the bus; waiting to be decoded
+};
+
+/**
+ * @brief Describes the device connection state.
+ * Note that among SPP devices, only the HC_05 can provide a robust, repeatable and reliable bluetooth connection status
+ * For HC_06 devices, a software fallback is (after proper initialization) to ask the "AT" command and checks if something comes back.
+ */
+enum BluetoothConnectionState
+{
+    BLE_CONNECTED,          // Device is connected to a known endpoint
+    BLE_UNCONNECTED,        // Device is not connected
+    BLE_CONNECTION_UNKNOWN  // We cannot tell if the device is connected or not
 };
 
 /**
@@ -157,6 +172,16 @@ struct BluetoothSppDevice
     UartConfig uart_config;
     BleDeviceKind device_kind; // Used to pick the correct SPP device (HC_05/HC_06)
     const SppHalOps * hal_ops = nullptr;    ///< Hardware ops table, must be set before init()
+
+    /** HC-0x wiring (Arduino pin numbers, set by the application; -1 = not wired):
+     * KEY/EN: driven HIGH by the driver to enter the HC-05 AT mode (fixed 38400 bauds on
+     * factory firmware), LOW to go back to the data mode. The HC-06 has no use for it.
+     * STATE: input, HIGH = a Bluetooth client is currently connected. HC-05 boards break it
+     * out by default; some HC-06 boards carry it as an unpopulated pad (same signal as the
+     * status LED: blinking = waiting for a connection, steady = connected). */
+    int8_t key_en_pin = -1;
+    int8_t state_pin = -1;
+
     char pin_code[BLE_MAX_PIN_LENGTH] = "1234";
     char host_name[BLE_MAX_NAME_LENGTH] = "VOLUTE_PROTO";
 
@@ -199,14 +224,20 @@ struct BluetoothSppDevice
     BluetoothStatus get_status();
 
     /**
-     * @brief Queries the HC-0x link state via the AT+STATE? command.
-     * @note AT commands are only parsed while no SPP client is connected — once connected, the module
-     *  enters transparent passthrough and UART bytes are forwarded to the peer. For live connection
-     *  monitoring, solder the STATE pin instead.
-     * @param connected set to true when a Bluetooth client is currently connected
-     * @return BluetoothError
+     * @brief Queries the HC-0x link state.
+     * HC-05: reads the STATE pin (live, hardware-level status, valid even while a client is connected).
+     * HC-06: reads the STATE pad when wired in the configuration (see key_en_pin / state_pin), otherwise
+     *  pure software inference — an unpaired module answers a bare "AT" with "OK" even in data mode,
+     *  a connected one forwards the probe bytes to the peer and stays silent (BLOCKING probe, up to
+     *  BLE_UART_TX_TIMEOUT_MS while connected; the probe bytes are visible on the SPP channel).
+     * Note: on some HC_06, the STATE pin *exists* on the board but is not soldered to a proper 2.54mm pin.
+     * => Maybe connecting 01x06 pin header instead of the default 01x04 one can work...
+     * Other device kinds: not supported (BLE_CONNECTION_UNKNOWN is reported).
+     * @note the device must be initialized (init()) before calling this function.
+     * @param connected connection status of the bluetooth device.
+     * @return BluetoothError (OK, ARG on null pointer, NOT_INITIALIZED, FAILED when unsupported)
      */
-    BluetoothError get_connection_state(bool * const connected);
+    BluetoothError get_connection_state(BluetoothConnectionState * const connected);
 
     /**
      * @brief sends data over the UART TX line to the Bluetooth device and returns as soon as data is loaded.
