@@ -27,7 +27,7 @@ BluetoothSppDevice::BluetoothSppDevice()
 {
 }
 
-BluetoothSppDevice::BluetoothSppDevice(uint32_t p_uart_baud)
+BluetoothSppDevice::BluetoothSppDevice(BluetoothSppBaudRates p_uart_baud)
 {
     uart_config.baud_rate = p_uart_baud;
 }
@@ -504,7 +504,7 @@ BluetoothError BluetoothSppDevice::init()
             case BleDeviceKind::BLE_SPP_HC_05:
                 // HC-05: AT commands are only accepted at the dedicated AT baud rate
                 // (default 38400, with the KEY/EN pin held high — this driver does not drive that pin).
-                init_status = init_hc_05(BLE_HC_05_INIT_BAUD, host_name, pin_code);
+                init_status = init_hc_05(BLE_HC_05_INIT_BAUD, uart_config.baud_rate, host_name, pin_code);
                 if(init_status == BluetoothError::BLE_ERROR_OK
                 || init_status == BluetoothError::BLE_ERROR_OVERFLOW)
                 {

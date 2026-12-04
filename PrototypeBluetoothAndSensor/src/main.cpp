@@ -35,7 +35,7 @@ static const uint8_t PIN_BUTTON = 22;  // GP22, physical pin 29 -> button -> GND
 // ---------------------------------------------------------------------------
 static const char*    BT_NAME          = "PICO-TEMP-01"; // advertised Bluetooth name
 static const char*    BT_PIN           = "1234";         // pairing PIN
-static const uint32_t BT_BAUD          = 9600;           // HC-06 standard channel, kept for data mode
+static const BluetoothSppBaudRates BT_BAUD = BLE_SPP_BAUD_9600; // HC-06 standard channel, kept for data mode
 static const uint32_t USB_BAUD         = 115200;
 static const uint32_t READ_INTERVAL_MS = 250;            // 4 Hz = max rate of the MAX6675 (~0.22 s per conversion)
 static const uint32_t SPI_CLOCK_HZ     = 100000;         // 100 kHz: gentle on long Dupont cables (MAX6675 allows up to 4.3 MHz)

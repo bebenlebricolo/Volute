@@ -161,7 +161,7 @@ struct BluetoothSppDevice
     char host_name[BLE_MAX_NAME_LENGTH] = "VOLUTE_PROTO";
 
     BluetoothSppDevice();
-    BluetoothSppDevice(uint32_t uart_baud);
+    BluetoothSppDevice(BluetoothSppBaudRates uart_baud);
 
     /**
      * @brief Initialises UART connection and HC-0x module
