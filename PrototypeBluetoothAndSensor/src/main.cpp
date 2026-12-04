@@ -69,60 +69,6 @@ static void logBoth(const String& line)
   Serial1.println(line);  // HC-06 in data mode -> paired Bluetooth device
 }
 
-// ---------------------------------------------------------------------------
-// HC-06 AT configuration (standard channel: 9600 bauds, "\r\n" terminated)
-// ---------------------------------------------------------------------------
-
-// Send one AT command and collect the answer (stops on a short silence after
-// the last received byte — the HC-06 answers e.g. "OKsetname", not a fixed suffix).
-static String atCmd(const String& cmd, uint32_t timeout_ms = 800) {
-  while (Serial1.available()) {
-    (void)Serial1.read(); // flush pending bytes
-  }
-  Serial1.print(cmd);
-  Serial1.print("\r\n");
-
-  String resp;
-  uint32_t start = millis();
-  uint32_t lastByte = start;
-  while (millis() - start < timeout_ms) {
-    if (Serial1.available()) {
-      resp += (char)Serial1.read();
-      lastByte = millis();
-    } else if (resp.length() > 0 && millis() - lastByte > 150) {
-      break; // response complete: silence after the last byte
-    }
-  }
-  resp.trim();
-  Serial.print("[AT] ");
-  Serial.print(cmd);
-  Serial.print(" -> ");
-  Serial.println(resp);
-  return resp;
-}
-
-static bool atCmdOK(const String& cmd) {
-  return atCmd(cmd).indexOf("OK") >= 0;
-}
-
-// HC-06 only: AT commands are accepted while the module is unpaired, at its
-// standard 9600 bauds. If it does not answer AT, it is most likely already
-// paired/connected — in that case we just stay in data mode at 9600.
-static bool configureHC06() {
-  Serial1.begin(BT_BAUD);
-  delay(800); // let the module boot
-
-  if (!atCmdOK("AT")) {
-    Serial.println("[BT] no AT answer at 9600 — module probably paired/connected, staying in data mode");
-    return false;
-  }
-
-  atCmd("AT+NAME");                   // query current name (logged; not all HC-06 firmwares answer it)
-  atCmd(String("AT+NAME") + BT_NAME); // set name -> OKsetname
-  atCmd(String("AT+PIN") + BT_PIN);   // set pairing PIN -> OKsetPIN
-  Serial.println("[BT] HC-06 configured");
-  return true;
-}
 
 // ---------------------------------------------------------------------------
 // MAX6675 raw read via the hardware SPI peripheral (mode 0, MSB first,

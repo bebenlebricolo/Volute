@@ -6,10 +6,14 @@
 #define BLE_MAX_NAME_LENGTH (32U)
 #define BLE_MAX_PIN_LENGTH (5U)
 
-/** @brief Max payload size accepted by BluetoothSppDevice::send() (internal TX buffer capacity). Larger payloads are rejected with ARG. */
+/** @brief Max payload size accepted by BluetoothSppDevice::send()
+ * (internal TX buffer capacity). Larger payloads are rejected with ARG.
+ */
 #define SPP_TX_BUFFER_SIZE (256U)
 
-/** @brief Capacity of the internal RX ring buffer. Bytes received while the buffer is full are discarded (see BluetoothError::OVERFLOW). */
+/** @brief Capacity of the internal RX ring buffer.
+ * Bytes received while the buffer is full are discarded (see BluetoothError::OVERFLOW).
+ */
 #define SPP_RX_BUFFER_SIZE (256U)
 
 /**
@@ -106,6 +110,7 @@ struct BluetoothSppDevice
     char host_name[BLE_MAX_NAME_LENGTH] = "VOLUTE_PROTO";
 
     BluetoothSppDevice();
+    BluetoothSppDevice(uint32_t uart_baud, uint32_t at_command_baud);
 
     /**
      * @brief Initialises UART connection and HC-0x module
