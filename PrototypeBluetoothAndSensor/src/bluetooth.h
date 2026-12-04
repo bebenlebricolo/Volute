@@ -8,8 +8,7 @@
 
 #define BLE_UART_TX_TIMEOUT_MS (800U)
 #define BLE_HC_OX_BOOT_TIME_MS (800U)
-#define BLE_HC_05_INIT_BAUD (38400U)
-#define BLE_HC_06_INIT_BAUD (9600U)
+
 #define BLE_HC_05_UART_EOL ("\r\n")
 
 /**
@@ -80,11 +79,38 @@ enum BluetoothStatus
 };
 
 /**
+ * @brief Bluetooth HC_0x devices Baud rates
+ * @see https://www.martyncurrey.com/arduino-with-hc-05-bluetooth-module-at-mode/
+ * @see https://www.martyncurrey.com/the-complete-guide-to-the-hc-06/
+ * @note: this drivers was not tested across all available baud rates, the simplest implementations
+ * should rely on the default standard values instead.
+ */
+enum BluetoothSppBaudRates
+{
+    BLE_SPP_BAUD_1200    = 0x1,
+    BLE_SPP_BAUD_2400    = 0x2,
+    BLE_SPP_BAUD_4800    = 0x3,
+    BLE_SPP_BAUD_9600    = 0x4, // HC_06 default for both AT commands and data transfer ; HC_05 default data mode.
+    BLE_SPP_BAUD_19200   = 0x5,
+    BLE_SPP_BAUD_38400   = 0x6, // HC_05 full AT command mode (default, when the EN/KEY pin is used)
+    BLE_SPP_BAUD_57600   = 0x7,
+    BLE_SPP_BAUD_115200  = 0x8,
+    BLE_SPP_BAUD_230400  = 0x9,
+    BLE_SPP_BAUD_460800  = 0xA,
+    BLE_SPP_BAUD_921600  = 0xB,
+    BLE_SPP_BAUD_1382400 = 0xC,
+};
+
+// Default values to init HC_06 or HC_05
+#define BLE_HC_05_INIT_BAUD (BluetoothSppBaudRates::BLE_SPP_BAUD_38400)
+#define BLE_HC_06_INIT_BAUD (BluetoothSppBaudRates::BLE_SPP_BAUD_9600)
+
+/**
  * @brief Tight UART configuration structure
  */
 struct UartConfig
 {
-    uint32_t baud_rate = BLE_HC_06_INIT_BAUD;
+    BluetoothSppBaudRates baud_rate = BluetoothSppBaudRates::BLE_SPP_BAUD_9600;
     uint8_t uart_peripheral_index = 0;
 };
 
@@ -131,12 +157,11 @@ struct BluetoothSppDevice
     UartConfig uart_config;
     BleDeviceKind device_kind; // Used to pick the correct SPP device (HC_05/HC_06)
     const SppHalOps * hal_ops = nullptr;    ///< Hardware ops table, must be set before init()
-    uint32_t at_command_baud = BLE_HC_05_INIT_BAUD;
     char pin_code[BLE_MAX_PIN_LENGTH] = "1234";
     char host_name[BLE_MAX_NAME_LENGTH] = "VOLUTE_PROTO";
 
     BluetoothSppDevice();
-    BluetoothSppDevice(uint32_t uart_baud, uint32_t at_command_baud);
+    BluetoothSppDevice(uint32_t uart_baud);
 
     /**
      * @brief Initialises UART connection and HC-0x module

@@ -27,12 +27,30 @@ BluetoothSppDevice::BluetoothSppDevice()
 {
 }
 
-BluetoothSppDevice::BluetoothSppDevice(uint32_t p_uart_baud, uint32_t p_at_command_baud)
+BluetoothSppDevice::BluetoothSppDevice(uint32_t p_uart_baud)
 {
     uart_config.baud_rate = p_uart_baud;
-    at_command_baud = p_at_command_baud;
 }
 
+/**
+ * @brief static lookup table for HC_06 available UART baud rates
+ * @note BAUD enum values are laid out from 1 to 0xC, this is "quite" handy to convert
+ * a standard Baud rate using the indices : LUT[ENUM - 1] => uint32_t baud rate.
+ */
+static uint32_t HC_06_BAUDS_LUT[] = {
+ 1200,      // BLE_SPP_BAUD_1200
+ 2400,      // BLE_SPP_BAUD_2400
+ 4800,      // BLE_SPP_BAUD_4800
+ 9600,      // BLE_SPP_BAUD_9600
+ 19200,     // BLE_SPP_BAUD_19200
+ 38400,     // BLE_SPP_BAUD_38400
+ 57600,     // BLE_SPP_BAUD_57600
+ 115200,    // BLE_SPP_BAUD_115200
+ 230400,    // BLE_SPP_BAUD_230400
+ 460800,    // BLE_SPP_BAUD_460800
+ 921600,    // BLE_SPP_BAUD_921600
+ 1382400    // BLE_SPP_BAUD_1382400
+};
 
 // ---------------------------------------------------------------------------
 // HC-06 AT configuration (standard channel: 9600 bauds, "\r\n" terminated)
@@ -164,7 +182,7 @@ static BluetoothError hc_0x_check_ready(bool needs_termination)
     // HC-06 does not need line termination.
     if(true == needs_termination)
     {
-        cmd_buffer_length = snprintf(cmd_buffer, CMD_SIZE, "AT%s", BLE_HC_06_UART_EOL);
+        cmd_buffer_length = snprintf(cmd_buffer, CMD_SIZE, "AT%s", BLE_HC_05_UART_EOL);
     }
     else
     {
@@ -177,11 +195,11 @@ static BluetoothError hc_0x_check_ready(bool needs_termination)
     uint8_t resp_buf_size = RESP_BUF_SIZE;
     uint8_t total_bytes = 0;
     BluetoothError error = hc_0x_send_at_cmd(cmd_buffer,
-                                  cmd_buffer_length,
-                                  BLE_UART_TX_TIMEOUT_MS,
-                                  resp_buffer,
-                                  &resp_buf_size,
-                                  &total_bytes);
+                                             cmd_buffer_length,
+                                             BLE_UART_TX_TIMEOUT_MS,
+                                             resp_buffer,
+                                             &resp_buf_size,
+                                             &total_bytes);
 
     // Check timeout and received data.
     // A timeout here can either indicate that the BLE device is completely unreachable
@@ -210,16 +228,22 @@ static BluetoothError hc_0x_check_ready(bool needs_termination)
  * standard 9600 bauds. If it does not answer AT, it is most likely already
  * paired/connected — in that case we just stay in data mode at 9600.
  *
- * @param[in] baud : UART baud rate used for configuration (usually 9600)
+ * @param[in] init_baud : UART baud rate used for configuration (usually 9600)
+ * @param[in] uart_baud : UART baud rate used for normal communication (Bluetooth RX/TX)
  * @param[in] ble_name : bluetooth device endpoint name after configuration
  * @param[in] ble_pin : bluetooth classic pin code (usually 4 digits)
  * @return BluetoothError
  *  - BLE_ERROR_OK : initialisation is successful
  *  - TBD (error modes)
  */
-static BluetoothError init_hc_06(uint32_t baud, const char* ble_name, const char* ble_pin)
+static BluetoothError init_hc_06(BluetoothSppBaudRates init_baud,
+                                 BluetoothSppBaudRates uart_baud,
+                                 const char* ble_name,
+                                 const char* ble_pin)
 {
+    uint32_t baud = HC_06_BAUDS_LUT[init_baud - 1];
     Serial1.begin(baud);
+
     delay(BLE_HC_OX_BOOT_TIME_MS); // let the module(s) boot
 
     // Try the "AT" mode
@@ -281,40 +305,118 @@ static BluetoothError init_hc_06(uint32_t baud, const char* ble_name, const char
         return error;
     }
 
+    // We need to reconfigure the baud rate now.
+    if(uart_baud != init_baud)
+    {
+        // Change device baud rate
+        // Reset buffer length (indicates full capacity)
+        res_buf_length = RES_BUF_SIZE;
+        memset(response_buffer, 0, RES_BUF_SIZE);
+
+        // AT+BAUD + <baudrate code (1-C)>
+        cmd_length = snprintf(cmd, CMD_SIZE, "AT+BAUD%X", uart_baud);
+        error = hc_0x_send_at_cmd(cmd, cmd_length, BLE_UART_TX_TIMEOUT_MS, response_buffer, &res_buf_length, &total_bytes);
+
+        // Maybe some overrun ? Or no-one at the other end ?
+        if(error != BluetoothError::BLE_ERROR_OK)
+        {
+            // TBD
+            return error;
+        }
+
+        // Now we need to permanently change the baudrate for the rest of the communication.
+        uint32_t new_baud = HC_06_BAUDS_LUT[uart_baud - 1];
+        Serial1.end();
+        Serial1.begin(new_baud);
+    }
+
     // Serial.println("[BT] HC-06 configured");
     return error;
 }
 
 /**
+ * @brief Checks whether an AT+NAME? response carries the exact given name.
+ * The HC-05 answers +NAME:"<name>"\r\nOK\r\n to the AT+NAME? query.
+ *
+ * @param[in] response response buffer (NOT null-terminated, only response_length bytes are valid)
+ * @param[in] response_length number of valid bytes in the response buffer
+ * @param[in] name expected device name (null-terminated)
+ * @return true if the response carries the exact same name
+ */
+static bool hc_05_response_has_name(const char* response, uint8_t response_length, const char* name)
+{
+    static const char NAME_PREFIX[] = "+NAME:\"";
+    const uint16_t prefix_length = (uint16_t)(sizeof(NAME_PREFIX) - 1U);
+
+    for (uint16_t i = 0; (uint16_t)(i + prefix_length) <= response_length; i++)
+    {
+        if (memcmp(response + i, NAME_PREFIX, prefix_length) != 0)
+        {
+            continue;
+        }
+
+        // Prefix found at offset i: compare the name right after it.
+        uint16_t j = 0U;
+        while ((name[j] != '\0')
+            && ((i + prefix_length + j) < response_length)
+            && (response[i + prefix_length + j] == name[j]))
+        {
+            j++;
+        }
+
+        // Full match: name spelled out and terminated by the closing quote.
+        if ((name[j] == '\0')
+        && ((i + prefix_length + j) < response_length)
+        && (response[i + prefix_length + j] == '"'))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+/**
  * @brief HC-05 initialisation procedure.
  * Note that both HC-05 and HC-06 behave quite differently and require different initialisation procedures.
+ * HC-05 commands are "\r\n" terminated, string parameters are quoted (AT+NAME="...") and the pin code
+ * command is AT+PSWD (AT+PIN is HC-06 only).
  *
- * @param[in] baud : UART baud rate used for configuration (usually 9600)
- * @param[in] ble_name : bluetooth device endpoint name after configuration
- * @param[in] ble_pin : bluetooth classic pin code (usually 4 digits)
+ * @param[in] config_baud   : UART baud rate used for the AT configuration (default AT mode baud: 38400,
+ *                            with the KEY/EN pin held high — this driver does not drive that pin)
+ * @param[in] data_baud     : UART baud rate used for data transmission to the bluetooth module
+ * @param[in] ble_name      : bluetooth device endpoint name after configuration
+ * @param[in] ble_pin       : bluetooth classic pin code (usually 4 digits)
  * @return BluetoothError
  *  - BLE_ERROR_OK : initialisation is successful
  *  - TBD (error modes)
  */
-static BluetoothError init_hc_05(uint32_t baud, const char* ble_name, const char* ble_pin)
+static BluetoothError init_hc_05(BluetoothSppBaudRates config_baud,
+                                 BluetoothSppBaudRates data_baud,
+                                 const char* ble_name, const char* ble_pin)
 {
-    Serial1.begin(baud);
+    uint32_t init_baud = HC_06_BAUDS_LUT[config_baud - 1];
+
+    Serial1.begin(init_baud);
     delay(BLE_HC_OX_BOOT_TIME_MS); // let the module(s) boot
 
-    const uint8_t CMD_SIZE = 32U;
-    char cmd[CMD_SIZE] = {0};
-    uint8_t cmd_length = 0; // Real command length when something is sent.
-
-    // Take the amount of bytes copied
-    cmd_length = snprintf(cmd, CMD_SIZE, "AT") + 1;
-
-    // Try the "AT" mode
-    BluetoothError error = hc_0x_check_ready(cmd, CMD_SIZE);
+    // Try the "AT" mode (the HC-05 expects "\r\n" terminated commands)
+    BluetoothError error = hc_0x_check_ready(true);
     if (error != BluetoothError::BLE_ERROR_OK)
     {
-        // No AT answer at 9600 — module probably paired/connected, staying in data mode");
+        // No AT answer — module probably paired/connected (KEY/EN pin low), staying in data mode.
+        if (error == BluetoothError::BLE_ERROR_CMD_TIMEOUT)
+        {
+            // Discard the error, assuming the device *is* already paired (same assumption as the HC-06 flow).
+            return BluetoothError::BLE_ERROR_OK;
+        }
         return error;
     }
+
+    // 32 chars for the name + "AT+NAME=\"" + quotes + EOL
+    const uint8_t CMD_SIZE = 32U + 16U;
+    char cmd[CMD_SIZE] = {0};
+    uint8_t cmd_length = 0; // Real command length when something is sent.
 
     // Reuse the same command buffer and add a response buffer.
     const uint8_t RES_BUF_SIZE = 64U;
@@ -323,13 +425,13 @@ static BluetoothError init_hc_05(uint32_t baud, const char* ble_name, const char
     uint8_t total_bytes = 0;
 
     // ##################################################
-    // AT COMMANDS configuration
+    // AT COMMANDS -> configuration of the device
     // ##################################################
 
-    // Get device current Name
-    // AT+NAME returns the current HC-05 name
-    cmd_length = snprintf(cmd, CMD_SIZE, "AT+NAME") + 1;
-    error = hc_0x_send_at_cmd(cmd, cmd_length, UART_TX_TIMEOUT_MS, response_buffer, &res_buf_length, &total_bytes);
+    // Query the current device name (supported by the HC-05, unlike the HC-06).
+    // AT+NAME? answers +NAME:"<name>"\r\nOK\r\n
+    cmd_length = snprintf(cmd, CMD_SIZE, "AT+NAME?%s", BLE_HC_05_UART_EOL); // no +1 -> no null character sent.
+    error = hc_0x_send_at_cmd(cmd, cmd_length, BLE_UART_TX_TIMEOUT_MS, response_buffer, &res_buf_length, &total_bytes);
 
     // Maybe some overrun ? Or no-one at the other end ?
     if(error != BluetoothError::BLE_ERROR_OK)
@@ -338,21 +440,12 @@ static BluetoothError init_hc_05(uint32_t baud, const char* ble_name, const char
         return error;
     }
 
-    // Check name
+    // Only rewrite the name if it differs from the requested one
     bool update_name = true;
-    if(total_bytes > 0)
+    if(total_bytes > 0 && hc_05_response_has_name(response_buffer, res_buf_length, ble_name))
     {
-        // Reset buffer length (indicates full capacity)
-        res_buf_length = RES_BUF_SIZE;
-        memset(response_buffer, 0, RES_BUF_SIZE);
-        uint8_t max_length = (res_buf_length < BLE_MAX_NAME_LENGTH) ? res_buf_length : BLE_MAX_NAME_LENGTH;
-        int8_t comp_result = strncmp(response_buffer, ble_name, max_length);
-
         // Same name, HC device is already configured
-        if(comp_result == 0)
-        {
-            update_name = false;
-        }
+        update_name = false;
     }
 
     // Set device Name
@@ -362,9 +455,9 @@ static BluetoothError init_hc_05(uint32_t baud, const char* ble_name, const char
         res_buf_length = RES_BUF_SIZE;
         memset(response_buffer, 0, RES_BUF_SIZE);
 
-        // AT+NAME + <Name>
-        cmd_length = snprintf(cmd, CMD_SIZE, "AT+NAME%s", ble_name) + 1;
-        error = hc_0x_send_at_cmd(cmd, cmd_length, UART_TX_TIMEOUT_MS, response_buffer, &res_buf_length, &total_bytes);
+        // AT+NAME + <Name> ; the quotes are mandatory on the HC-05
+        cmd_length = snprintf(cmd, CMD_SIZE, "AT+NAME=\"%s\"%s", ble_name, BLE_HC_05_UART_EOL);
+        error = hc_0x_send_at_cmd(cmd, cmd_length, BLE_UART_TX_TIMEOUT_MS, response_buffer, &res_buf_length, &total_bytes);
 
         // Maybe some overrun ? Or no-one at the other end ?
         if(error != BluetoothError::BLE_ERROR_OK)
@@ -379,9 +472,9 @@ static BluetoothError init_hc_05(uint32_t baud, const char* ble_name, const char
     res_buf_length = RES_BUF_SIZE;
     memset(response_buffer, 0, RES_BUF_SIZE);
 
-    // AT+PIN + <Pincode>
-    cmd_length = snprintf(cmd, CMD_SIZE, "AT+PIN%s", ble_pin) + 1;
-    error = hc_0x_send_at_cmd(cmd, cmd_length, UART_TX_TIMEOUT_MS, response_buffer, &res_buf_length, &total_bytes);
+    // AT+PSWD + <Pincode> ; AT+PIN is HC-06 only, the HC-05 uses AT+PSWD with quotes
+    cmd_length = snprintf(cmd, CMD_SIZE, "AT+PSWD=\"%s\"%s", ble_pin, BLE_HC_05_UART_EOL);
+    error = hc_0x_send_at_cmd(cmd, cmd_length, BLE_UART_TX_TIMEOUT_MS, response_buffer, &res_buf_length, &total_bytes);
 
     // Maybe some overrun ? Or no-one at the other end ?
     if(error != BluetoothError::BLE_ERROR_OK)
@@ -390,7 +483,7 @@ static BluetoothError init_hc_05(uint32_t baud, const char* ble_name, const char
         return error;
     }
 
-    // Serial.println("[BT] HC-06 configured");
+    // Serial.println("[BT] HC-05 configured");
     return error;
 }
 
@@ -405,11 +498,20 @@ BluetoothError BluetoothSppDevice::init()
         switch(device_kind)
         {
             case BleDeviceKind::BLE_SPP_HC_06:
-                init_status = init_hc_06(uart_config.baud_rate, host_name, pin_code);
+                init_status = init_hc_06(BLE_HC_06_INIT_BAUD, uart_config.baud_rate, host_name, pin_code);
                 break;
 
             case BleDeviceKind::BLE_SPP_HC_05:
-                init_status = init_hc_05(uart_config.baud_rate, host_name, pin_code);
+                // HC-05: AT commands are only accepted at the dedicated AT baud rate
+                // (default 38400, with the KEY/EN pin held high — this driver does not drive that pin).
+                init_status = init_hc_05(BLE_HC_05_INIT_BAUD, host_name, pin_code);
+                if(init_status == BluetoothError::BLE_ERROR_OK
+                || init_status == BluetoothError::BLE_ERROR_OVERFLOW)
+                {
+                    // Leave the AT configuration baud rate: the data mode runs at the regular UART baud.
+                    Serial1.end();
+                    Serial1.begin(uart_config.baud_rate);
+                }
                 break;
 
             default:

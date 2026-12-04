@@ -1,11 +1,13 @@
 #include <Arduino.h>
 #include <SPI.h>
+#include <stdio.h>
 
 #include "data.h"
 #include "ring_buffer.h"
 #include "sliding_window.h"
 #include "config.h"
 #include "commands.h"
+#include "bluetooth.h"
 
 // ---------------------------------------------------------------------------
 // Pinout
@@ -139,6 +141,32 @@ bool temp_probe_connected(uint16_t raw_temp_data)
 }
 
 // ---------------------------------------------------------------------------
+// HC-06 SPP endpoint on Serial1 (UART0): configuration at boot
+// ---------------------------------------------------------------------------
+
+static BluetoothSppDevice bt_spp; // HC-06 wired on Serial1
+
+/**
+ * @brief Configures the HC-06 module on Serial1 (name, pin code) at boot.
+ * AT config is attempted at every boot; the module only answers while unpaired,
+ * otherwise we stay in data mode at the regular baud rate.
+ */
+static void configureHC06()
+{
+  bt_spp.device_kind = BleDeviceKind::BLE_SPP_HC_06;
+  bt_spp.uart_config.baud_rate = BT_BAUD;
+  snprintf(bt_spp.host_name, sizeof(bt_spp.host_name), "%s", BT_NAME);
+  snprintf(bt_spp.pin_code, sizeof(bt_spp.pin_code), "%s", BT_PIN);
+
+  BluetoothError error = bt_spp.init();
+  if (error != BluetoothError::BLE_ERROR_OK)
+  {
+    Serial.print("[BT] HC-06 init error: ");
+    Serial.println(static_cast<int>(error));
+  }
+}
+
+// ---------------------------------------------------------------------------
 // setup / loop
 // ---------------------------------------------------------------------------
 void setup() {
@@ -169,7 +197,7 @@ void setup() {
   configureHC06();
 
   Serial.println("[BOOT] Pico thermocouple + HC-06 logger ready");
-  Serial1.println("[BOOT] Pico thermocouple + HC-05 logger ready");
+  Serial1.println("[BOOT] Pico thermocouple + HC-06 logger ready");
 }
 
 void loop()
