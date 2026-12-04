@@ -223,44 +223,38 @@ static BluetoothError hc_0x_check_ready(bool needs_termination)
     return error;
 }
 
+// Debug-only fallback: probe every supported baud rate when both the target baud and
+// the default baud probes failed (module possibly reconfigured by a third party).
+// WARNING: adds up to ~10 seconds of boot time when the module is simply paired
+// (it stays silent at every baud rate) — keep it disabled outside debugging sessions.
+#define BLE_HC_06_BAUD_SCAN_DEBUG (0)
+
 /**
- * @brief HC-06 only: AT commands are accepted while the module is unpaired, at its
- * standard 9600 bauds. If it does not answer AT, it is most likely already
- * paired/connected — in that case we just stay in data mode at 9600.
- *
- * @param[in] init_baud : UART baud rate used for configuration (usually 9600)
- * @param[in] uart_baud : UART baud rate used for normal communication (Bluetooth RX/TX)
- * @param[in] ble_name : bluetooth device endpoint name after configuration
- * @param[in] ble_pin : bluetooth classic pin code (usually 4 digits)
- * @return BluetoothError
- *  - BLE_ERROR_OK : initialisation is successful
- *  - TBD (error modes)
+ * @brief Converts a BluetoothSppBaudRates enum value into its physical UART baud rate.
+ * @note HC_06_BAUDS_LUT indices are aligned with the BluetoothSppBaudRates enum values (1 to 0xC).
+ * @param[in] baud enum value to convert
+ * @param[out] out_baud converted baud rate (only meaningful when the function returns true)
+ * @return true if the enum value is a valid/known baud rate
  */
-static BluetoothError init_hc_06(BluetoothSppBaudRates init_baud,
-                                 BluetoothSppBaudRates uart_baud,
-                                 const char* ble_name,
-                                 const char* ble_pin)
+static bool hc_0x_baud_to_rate(BluetoothSppBaudRates baud, uint32_t * const out_baud)
 {
-    uint32_t baud = HC_06_BAUDS_LUT[init_baud - 1];
-    Serial1.begin(baud);
-
-    delay(BLE_HC_OX_BOOT_TIME_MS); // let the module(s) boot
-
-    // Try the "AT" mode
-    BluetoothError error = hc_0x_check_ready(false);
-    if (error != BluetoothError::BLE_ERROR_OK)
+    if((baud < BLE_SPP_BAUD_1200) || (baud > BLE_SPP_BAUD_1382400))
     {
-        // Probably an already paired device (or absent ?) there is no mean to test it here...
-        // If a device is already paired and listening to it; it'll receive the AT command... on the Bluetooth SPP terminal !
-        // It may indicate to the listener that the Pico might have rebooted and tries to init the Bluetooth device anyway...
-        if(error == BluetoothError::BLE_ERROR_CMD_TIMEOUT)
-        {
-            // Discard the error, assuming the device *is* already paired.
-            return BluetoothError::BLE_ERROR_OK;
-        }
-        return error;
+        return false;
     }
 
+    *out_baud = HC_06_BAUDS_LUT[baud - 1U];
+    return true;
+}
+
+/**
+ * @brief Applies the name and pin code configuration to the HC-06 at the CURRENT Serial1 baud rate.
+ * Note: this is an internal helper, only to be called once the module answered a probe (AT mode reached).
+ * Note: the configuration is idempotent — re-applying the same values on an already configured
+ * module is harmless, which lets the recovery flow run it on every boot.
+ */
+static BluetoothError hc_06_apply_config(const char* ble_name, const char* ble_pin)
+{
     const uint8_t CMD_SIZE = 32U + 8U; // 8U is AT+NAME length, so that the BLE name still holds in 32 chars
     char cmd[CMD_SIZE] = {0};
     uint8_t cmd_length = 0; // Real command length when something is sent.
@@ -271,14 +265,10 @@ static BluetoothError init_hc_06(BluetoothSppBaudRates init_baud,
     uint8_t res_buf_length = RES_BUF_SIZE;
     uint8_t total_bytes = 0;
 
-    // ##################################################
-    // AT COMMANDS -> configuration of the device
-    // ##################################################
-
     // Set new name of the device after its boot.
     // AT+NAME + <Name>
     cmd_length = snprintf(cmd, CMD_SIZE, "AT+NAME%s", ble_name); // no +1 -> no null character sent.
-    error = hc_0x_send_at_cmd(cmd, cmd_length, BLE_UART_TX_TIMEOUT_MS, response_buffer, &res_buf_length, &total_bytes);
+    BluetoothError error = hc_0x_send_at_cmd(cmd, cmd_length, BLE_UART_TX_TIMEOUT_MS, response_buffer, &res_buf_length, &total_bytes);
 
     // Maybe some overrun ? Or no-one at the other end ?
     if(error != BluetoothError::BLE_ERROR_OK)
@@ -305,33 +295,163 @@ static BluetoothError init_hc_06(BluetoothSppBaudRates init_baud,
         return error;
     }
 
-    // We need to reconfigure the baud rate now.
-    if(uart_baud != init_baud)
-    {
-        // Change device baud rate
-        // Reset buffer length (indicates full capacity)
-        res_buf_length = RES_BUF_SIZE;
-        memset(response_buffer, 0, RES_BUF_SIZE);
-
-        // AT+BAUD + <baudrate code (1-C)>
-        cmd_length = snprintf(cmd, CMD_SIZE, "AT+BAUD%X", uart_baud);
-        error = hc_0x_send_at_cmd(cmd, cmd_length, BLE_UART_TX_TIMEOUT_MS, response_buffer, &res_buf_length, &total_bytes);
-
-        // Maybe some overrun ? Or no-one at the other end ?
-        if(error != BluetoothError::BLE_ERROR_OK)
-        {
-            // TBD
-            return error;
-        }
-
-        // Now we need to permanently change the baudrate for the rest of the communication.
-        uint32_t new_baud = HC_06_BAUDS_LUT[uart_baud - 1];
-        Serial1.end();
-        Serial1.begin(new_baud);
-    }
-
     // Serial.println("[BT] HC-06 configured");
     return error;
+}
+
+/**
+ * @brief Changes the HC-06 UART baud rate (persistent in the module) and switches the Pico UART
+ * to the very same rate right after. Must be called while the module answers AT commands at the
+ * current Serial1 baud rate (the module replies at the current rate, then switches).
+ *
+ * @param[in] uart_baud target baud rate
+ * @return BluetoothError
+ */
+static BluetoothError hc_06_set_baud(BluetoothSppBaudRates uart_baud)
+{
+    const uint8_t CMD_SIZE = 16U;
+    char cmd[CMD_SIZE] = {0};
+    uint8_t cmd_length = 0; // Real command length when something is sent.
+
+    const uint8_t RES_BUF_SIZE = 64U;
+    char response_buffer[RES_BUF_SIZE] = {0};
+    uint8_t res_buf_length = RES_BUF_SIZE;
+    uint8_t total_bytes = 0;
+
+    // AT+BAUD + <baudrate code (1-C)>
+    cmd_length = snprintf(cmd, CMD_SIZE, "AT+BAUD%X", uart_baud); // no +1 -> no null character sent.
+    BluetoothError error = hc_0x_send_at_cmd(cmd, cmd_length, BLE_UART_TX_TIMEOUT_MS, response_buffer, &res_buf_length, &total_bytes);
+
+    // Maybe some overrun ? Or no-one at the other end ?
+    if(error != BluetoothError::BLE_ERROR_OK)
+    {
+        // TBD
+        return error;
+    }
+
+    // Now we need to permanently change the baudrate for the rest of the communication.
+    uint32_t new_baud = 0;
+    if(false == hc_0x_baud_to_rate(uart_baud, &new_baud))
+    {
+        return BluetoothError::BLE_ERROR_ARG;
+    }
+    Serial1.end();
+    Serial1.begin(new_baud);
+
+    return error;
+}
+
+/**
+ * @brief HC-06 only: AT commands are accepted while the module is unpaired, at its
+ * standard 9600 bauds. If it does not answer AT, it is most likely already
+ * paired/connected — in that case we just stay in data mode.
+ *
+ * Recovery flow: we cannot power-cycle the module and there is no way to know whether it was
+ * restarted since the last configuration. The module persists its configuration (name, pin
+ * code, baud rate) across reboots though, so the only real unknown is the baud rate it
+ * currently runs at. The flow probes, in order:
+ *  1. the target baud rate — module already configured by us (or a fresh module whose
+ *     factory baud happens to be the target): re-apply name/pin (idempotent), done.
+ *  2. the default/factory baud rate — fresh or externally reset module: full
+ *     configuration, then baud change to the target.
+ *  3. [debug builds only] every supported baud rate — module reconfigured by a third party.
+ * If nothing answers, the module is most likely already paired: it then ignores AT commands
+ * and runs at its configured baud rate (the target) — so we stay in data mode there.
+ *
+ * @param[in] init_baud : UART baud rate used for configuration (usually 9600)
+ * @param[in] uart_baud : UART baud rate used for normal communication (Bluetooth RX/TX)
+ * @param[in] ble_name : bluetooth device endpoint name after configuration
+ * @param[in] ble_pin : bluetooth classic pin code (usually 4 digits)
+ * @return BluetoothError
+ *  - BLE_ERROR_OK : initialisation is successful
+ *  - TBD (error modes)
+ */
+static BluetoothError init_hc_06(BluetoothSppBaudRates init_baud,
+                                 BluetoothSppBaudRates uart_baud,
+                                 const char* ble_name,
+                                 const char* ble_pin)
+{
+    uint32_t init_baud_rate = 0;
+    uint32_t uart_baud_rate = 0;
+
+    // Reject invalid baud rate kinds before touching the UART.
+    if((false == hc_0x_baud_to_rate(init_baud, &init_baud_rate))
+    || (false == hc_0x_baud_to_rate(uart_baud, &uart_baud_rate)))
+    {
+        return BluetoothError::BLE_ERROR_ARG;
+    }
+
+    delay(BLE_HC_OX_BOOT_TIME_MS); // let the module(s) boot (only meaningful after an actual power cycle)
+
+    // ##################################################
+    // 1) Probe at the target baud rate
+    // ##################################################
+    Serial1.begin(uart_baud_rate);
+    BluetoothError error = hc_0x_check_ready(false);
+    if (error == BluetoothError::BLE_ERROR_OK)
+    {
+        // The module answers at the target baud rate:
+        // re-apply name/pin (idempotent), nothing else to do.
+        return hc_06_apply_config(ble_name, ble_pin);
+    }
+
+    // ##################################################
+    // 2) Probe at the default/factory baud rate
+    // ##################################################
+    if(uart_baud != init_baud)
+    {
+        Serial1.end();
+        Serial1.begin(init_baud_rate);
+        error = hc_0x_check_ready(false);
+        if (error == BluetoothError::BLE_ERROR_OK)
+        {
+            // Fresh or externally reset module: full configuration, then baud change.
+            error = hc_06_apply_config(ble_name, ble_pin);
+            if(error != BluetoothError::BLE_ERROR_OK)
+            {
+                // TBD
+                return error;
+            }
+
+            return hc_06_set_baud(uart_baud);
+        }
+    }
+
+#if BLE_HC_06_BAUD_SCAN_DEBUG
+    // ##################################################
+    // 3) Debug-only: full baud rate scan
+    // ##################################################
+    for(uint8_t i = 0U; i < (sizeof(HC_06_BAUDS_LUT) / sizeof(HC_06_BAUDS_LUT[0])); i++)
+    {
+        Serial1.end();
+        Serial1.begin(HC_06_BAUDS_LUT[i]);
+        error = hc_0x_check_ready(false);
+        if (error == BluetoothError::BLE_ERROR_OK)
+        {
+            // Module found at an unexpected baud rate: full configuration, then baud change.
+            error = hc_06_apply_config(ble_name, ble_pin);
+            if(error != BluetoothError::BLE_ERROR_OK)
+            {
+                // TBD
+                return error;
+            }
+
+            return hc_06_set_baud(uart_baud);
+        }
+    }
+#endif
+
+    // Probably an already paired device (or absent ?) there is no mean to test it here...
+    // If a device is already paired and listening to it; it'll receive the AT command... on the Bluetooth SPP terminal !
+    // It may indicate to the listener that the Pico might have rebooted and tries to init the Bluetooth device anyway...
+    //
+    // Nobody answered at any probed baud rate: assume the device *is* already paired.
+    // A paired HC-06 ignores AT commands and runs at its configured baud rate (the target),
+    // so we stay in data mode at the target baud rate.
+    Serial1.end();
+    Serial1.begin(uart_baud_rate);
+
+    return BluetoothError::BLE_ERROR_OK;
 }
 
 /**
