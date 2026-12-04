@@ -213,7 +213,13 @@ struct BluetoothSppDevice
     /**
      * @brief Reads internal bluetooth status.
      * Makes sure the device is ready before attempting operations.
-     * @note Reflects the state as of the last update() call.
+     * Runtime states, by priority:
+     *  - NEW_DATA_AVAILABLE: unread RX data is waiting (drain it with read());
+     *  - BUSY: no RX pending, but TX bytes are still in the pipes (a transfer is being
+     *    pumped by update(), or the core UART TX buffer has not fully drained yet).
+     *    Informational only: send() arbitrates on its own, it does not reject on this status;
+     *  - READY: nothing pending on either side.
+     * @note Reflects the state as of the last update() / read() / clear_received_data() call.
      * @return BluetoothStatus
      */
     BluetoothStatus get_status();

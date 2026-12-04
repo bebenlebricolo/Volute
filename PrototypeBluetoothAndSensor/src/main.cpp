@@ -71,16 +71,15 @@ arduino::MbedSPI spi_bus(PIN_MAX_MISO, PIN_MAX_MOSI, PIN_MAX_SCK);
 // ---------------------------------------------------------------------------
 // Logging: every line goes to the USB serial port AND to the HC-06
 // ---------------------------------------------------------------------------
-static void logBoth(const String& line, BluetoothSppDevice ble_device)
+static void logBoth(const String& line, BluetoothSppDevice& ble_device)
 {
     Serial.println(line);   // USB CDC (Serial monitor)
-    if(ble_device.get_status() == BluetoothStatus::BLE_STATUS_READY)
+    // Note: send() owns the status policy (it accepts READY and NEW_DATA_AVAILABLE alike);
+    // checking the status here would silently skip logs whenever incoming data is pending.
+    BluetoothError ble_error = ble_device.send(line.c_str(), line.length());
+    if(ble_error != BluetoothError::BLE_ERROR_OK)
     {
-        BluetoothError ble_error = ble_device.send(line.c_str(), line.length());
-        if(ble_error != BluetoothError::BLE_ERROR_OK)
-        {
-            // Not sure I can do something here ...
-        }
+        // Not sure I can do something here ...
     }
 }
 
@@ -235,6 +234,29 @@ void loop()
 
     BluetoothError bt_error = bt_spp.update();
     (void) bt_error;
+
+    // --- incoming SPP data: drain it and echo it on the USB console ---
+    // Command decoding is future work (see commands.h): for now the payload is only
+    // logged. Note that read() chunks the data by dest_capacity, so a long payload is
+    // reassembled by looping until the NEW_DATA_AVAILABLE flag clears.
+    if (bt_spp.get_status() == BluetoothStatus::BLE_STATUS_NEW_DATA_AVAILABLE)
+    {
+        static char bt_rx_buffer[128];
+        uint16_t written = 0;
+
+        while (bt_spp.get_status() == BluetoothStatus::BLE_STATUS_NEW_DATA_AVAILABLE)
+        {
+            BluetoothError read_error = bt_spp.read(bt_rx_buffer, sizeof(bt_rx_buffer) - 1, &written);
+            if ((read_error != BluetoothError::BLE_ERROR_OK) || (written == 0))
+            {
+                break;
+            }
+
+            bt_rx_buffer[written] = '\0'; // read() does not terminate the payload
+            Serial.print("[BT RX] ");
+            Serial.println(bt_rx_buffer);
+        }
+    }
 
     if (now - lastRead >= READ_INTERVAL_MS)
     {

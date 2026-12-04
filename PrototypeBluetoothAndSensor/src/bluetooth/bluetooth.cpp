@@ -33,6 +33,7 @@
 // --- HC-0x shared plumbing (AT transport, readiness probe, STATE pin, baud conversion) ---
 // ##################################################################################################
 
+static void spp_refresh_status(void);
 static BluetoothError hc_0x_send_at_cmd(const char* src_cmd,
                                         const uint8_t src_length,
                                         uint32_t timeout_ms,
@@ -84,15 +85,20 @@ struct SppInternalState
     BluetoothStatus status = BluetoothStatus::BLE_STATUS_NOT_INITIALIZED;
     struct
     {
-        uint16_t capacity = 0;
-        uint16_t cursor = 0;    // Indicates where the data pointer was left (used when chunking)
+        uint16_t capacity = 0;   // Amount of data the transfer holds; 0 = no transfer armed
+        uint16_t cursor = 0;    // Send position: data before it was already handed over to the core TX buffer
+        // Capacity of the core UART TX buffer, captured once at init (availableForWrite() on an
+        // empty line). availableForWrite() == tx_core_capacity means the core buffer has fully
+        // drained: the last queued byte left the software side (hardware FIFO excepted).
+        uint16_t core_capacity = 0;
         uint8_t buffer[BLE_MAX_TX_BUFFER_SIZE] = {0};
     } tx;
 
     struct
     {
-        uint16_t capacity = 0;
-        uint16_t cursor = 0;    // Indicates where the data pointer was left (used when chunking)
+        uint16_t capacity = 0;   // Amount of data currently held in the buffer
+        uint16_t cursor = 0;    // Read position: data before it was already handed over to the application
+        bool overflowed = false; // Some bytes were discarded because the buffer was full (see get_new_data_length)
         uint8_t buffer[BLE_MAX_RX_BUFFER_SIZE] = {0};
     } rx;
 } spp_status;
@@ -990,6 +996,40 @@ static BluetoothError init_hc_05(BluetoothSppBaudRates config_baud,
 }
 
 
+/**
+ * @brief Recomputes the global bluetooth status from the current TX/RX tracker states.
+ * Priority: unread RX data (NEW_DATA_AVAILABLE) over TX bytes still in the pipes (BUSY) over READY.
+ * @note the BUSY status is informational: it says the driver is still draining previous TX bytes,
+ * it does NOT make send() reject payloads (send() owns its own arbitration through tx.capacity).
+ * @note NOT_INITIALIZED is owned by init(): this function never leaves that state.
+ */
+static void spp_refresh_status(void)
+{
+    if(spp_status.status == BluetoothStatus::BLE_STATUS_NOT_INITIALIZED)
+    {
+        return;
+    }
+
+    if(spp_status.rx.capacity > spp_status.rx.cursor)
+    {
+        // RX signal wins: the application must know data is waiting to be read.
+        spp_status.status = BluetoothStatus::BLE_STATUS_NEW_DATA_AVAILABLE;
+    }
+    else if((spp_status.tx.capacity > 0U)
+        || ((spp_status.tx.core_capacity > 0U)
+        && (Serial1.availableForWrite() < (int)spp_status.tx.core_capacity)))
+    {
+        // No RX pending, but TX bytes are still in the pipes: either a transfer is being
+        // pumped (tx tracker armed), or the core UART TX buffer has not fully drained yet.
+        spp_status.status = BluetoothStatus::BLE_STATUS_BUSY;
+    }
+    else
+    {
+        // Nothing pending on either side.
+        spp_status.status = BluetoothStatus::BLE_STATUS_READY;
+    }
+}
+
 BluetoothError BluetoothSppDevice::init()
 {
     BluetoothError init_status = BluetoothError::BLE_ERROR_OK;
@@ -1023,6 +1063,11 @@ BluetoothError BluetoothSppDevice::init()
         || init_status == BluetoothError::BLE_ERROR_OVERFLOW)
         {
             spp_status.status = BluetoothStatus::BLE_STATUS_READY;
+
+            // Capture the core UART TX buffer capacity once (the line is empty right after
+            // init): availableForWrite() == core_capacity later means the last queued byte
+            // left the software side (hardware FIFO excepted).
+            spp_status.tx.core_capacity = (uint16_t)Serial1.availableForWrite();
         }
 
     }
@@ -1071,25 +1116,15 @@ BluetoothStatus BluetoothSppDevice::get_status()
 
 BluetoothError BluetoothSppDevice::send(const char* message, const uint16_t length)
 {
-    if(spp_status.status != BluetoothStatus::BLE_STATUS_READY)
+    if(spp_status.status == BluetoothStatus::BLE_STATUS_NOT_INITIALIZED)
     {
-        switch (spp_status.status)
-        {
-        case BluetoothStatus::BLE_STATUS_NEW_DATA_AVAILABLE:
-            // valid use case: we can still send data even if new data is stored in the RX buffer
-            break;
-
-        case BluetoothStatus::BLE_STATUS_NOT_INITIALIZED:
-            return BluetoothError::BLE_ERROR_NOT_INITIALIZED;
-
-        case BluetoothStatus::BLE_STATUS_BUSY:
-            return BluetoothError::BLE_ERROR_BUSY;
-
-        // Should not happen here
-        default:
-            return BluetoothError::BLE_ERROR_FAILED;
-        }
+        return BluetoothError::BLE_ERROR_NOT_INITIALIZED;
     }
+
+    // Note: the global status (READY / NEW_DATA_AVAILABLE / BUSY) does not arbitrate sends:
+    // the BUSY status only says the driver is still draining previous bytes. The actual
+    // rejection test is the TX pump state below — accepting a payload while a transfer is
+    // armed would overwrite the pending data.
 
     if((message == nullptr) || (length == 0U) || (length > BLE_MAX_TX_BUFFER_SIZE))
     {
@@ -1160,7 +1195,110 @@ BluetoothError BluetoothSppDevice::update(void)
         }
     }
 
-    // --- RX pump: TBD (incoming bytes land in the core RX buffer, to be drained into rx_buffer) ---
+    // --- RX pump: drain the core RX buffer into the internal RX buffer ---
+    while(Serial1.available() > 0)
+    {
+        // Internal buffer is full from a previous request.
+        // All new incoming data is discarded as soon as it arrives
+        if(spp_status.rx.capacity >= BLE_MAX_RX_BUFFER_SIZE)
+        {
+            // Internal buffer full: discard what is left in the core buffer
+            // (see the BLE_ERROR_OVERFLOW contract in the header) and mark it.
+            do
+            {
+                (void)Serial1.read();
+            }
+            while(Serial1.available() > 0);
+
+            spp_status.rx.overflowed = true;
+            break;
+        }
+
+        // Read byte by byte.
+        spp_status.rx.buffer[spp_status.rx.capacity] = (uint8_t)Serial1.read();
+        spp_status.rx.capacity++;
+    }
+
+    // Signal the application through the global status (priority: RX over TX over READY).
+    spp_refresh_status();
+
+    return BluetoothError::BLE_ERROR_OK;
+}
+
+BluetoothError BluetoothSppDevice::get_new_data_length(uint16_t * const capacity)
+{
+    if(capacity == nullptr)
+    {
+        return BluetoothError::BLE_ERROR_ARG;
+    }
+
+    if(spp_status.status == BluetoothStatus::BLE_STATUS_NOT_INITIALIZED)
+    {
+        return BluetoothError::BLE_ERROR_NOT_INITIALIZED;
+    }
+
+    // Pending = data received but not handed over to the application yet.
+    *capacity = (uint16_t)(spp_status.rx.capacity - spp_status.rx.cursor);
+
+    return (true == spp_status.rx.overflowed)
+        ? BluetoothError::BLE_ERROR_OVERFLOW
+        : BluetoothError::BLE_ERROR_OK;
+}
+
+BluetoothError BluetoothSppDevice::read(char* const buffer, const uint16_t dest_capacity, uint16_t * const written)
+{
+    if((buffer == nullptr) || (written == nullptr))
+    {
+        return BluetoothError::BLE_ERROR_ARG;
+    }
+
+    if(spp_status.status == BluetoothStatus::BLE_STATUS_NOT_INITIALIZED)
+    {
+        return BluetoothError::BLE_ERROR_NOT_INITIALIZED;
+    }
+
+    uint16_t pending = (uint16_t)(spp_status.rx.capacity - spp_status.rx.cursor);
+    uint16_t to_copy = (dest_capacity < pending) ? dest_capacity : pending;
+
+    memcpy(buffer, spp_status.rx.buffer + spp_status.rx.cursor, to_copy);
+    spp_status.rx.cursor += to_copy;
+    *written = to_copy;
+
+    // The 'NEW DATA AVAILABLE' flag only clears when a read drains all the pending
+    // data (see the header doc: a partial read keeps the flag raised).
+    if(spp_status.rx.cursor >= spp_status.rx.capacity)
+    {
+        // All pending data consumed: the internal buffer is free again,
+        // and the overflow notice (if any) has been observable until now.
+        spp_status.rx.capacity = 0U;
+        spp_status.rx.cursor = 0U;
+        spp_status.rx.overflowed = false;
+
+        // Back to READY — unless TX bytes are still in the pipes.
+        spp_refresh_status();
+    }
+
+    return BluetoothError::BLE_ERROR_OK;
+}
+
+BluetoothError BluetoothSppDevice::clear_received_data(bool zero_buffer)
+{
+    if(spp_status.status == BluetoothStatus::BLE_STATUS_NOT_INITIALIZED)
+    {
+        return BluetoothError::BLE_ERROR_NOT_INITIALIZED;
+    }
+
+    spp_status.rx.capacity = 0U;
+    spp_status.rx.cursor = 0U;
+    spp_status.rx.overflowed = false;
+
+    if(zero_buffer == true)
+    {
+        memset(spp_status.rx.buffer, 0, BLE_MAX_RX_BUFFER_SIZE);
+    }
+
+    // Back to READY — unless TX bytes are still in the pipes.
+    spp_refresh_status();
 
     return BluetoothError::BLE_ERROR_OK;
 }
