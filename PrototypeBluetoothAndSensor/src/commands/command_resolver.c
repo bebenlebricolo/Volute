@@ -53,6 +53,7 @@ const char* const CommandError_Lookup[ERROR_UNKNOWN] =
     [ERR_NOT_FOUND] = "NOT_FOUND",
     [ERR_UNKNOWN_CMD] = "UNKNOWN_CMD",
     [ERR_BUSY] = "BUSY",
+    [ERR_NOT_IMPLEMENTED] = "NOT_IMPLEMENTED",
 };
 
 bool command_resolver_get_command_name(const Command_t command, char const**  name)

@@ -120,6 +120,7 @@ typedef enum
     ERR_NOT_FOUND,              // Requested sample/timestamp outside of what the memory holds
     ERR_UNKNOWN_CMD,            // Wire name not in the command table
     ERR_BUSY,                   // A previous bulk transfer is still being drained (transient, retry)
+    ERR_NOT_IMPLEMENTED,        // Command is known but has no handler yet (firmware work in progress)
 
     ERR__COMMON_END,            // Sentinel: command-specific codes are appended after this one
 

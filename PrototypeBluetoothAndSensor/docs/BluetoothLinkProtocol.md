@@ -26,6 +26,9 @@ This communication layer should be able to encode:
 * The Pico W chip does NOT support Bluetooth Classic: SPP is impossible on that hardware.
   The protocol therefore has to be portable between a raw byte stream (SPP) and a
   characteristic/notify model (GATT) without changing its framing rules.
+* USB CDC (the Pico USB serial port) exposes the very same protocol as a third transport:
+  same framing, same command set. It is the debug/control link — handy to drive the device
+  from a desktop terminal while the Bluetooth link is being exercised.
 * iOS devices do not support SPP for non-Apple certified hardware — the Pico W / GATT path is what makes the project
   usable on iPhones.
 
@@ -41,15 +44,20 @@ This communication layer should be able to encode:
    notifications, exactly like a line may span several UART reads).
 4. **Pull-based throttling.** Bulk data is paginated and the client pulls the next page.
    Flow control is a protocol property, not a side effect of device-side buffering.
-5. **A single exclusive client.** The protocol assumes one connected client issuing one
-   request at a time. There is no multiplexing; a connection drop resets every session.
+5. **A single exclusive client per transport.** The protocol assumes one connected client
+   issuing one request at a time on a given transport. The same protocol is exposed on
+   several transports at once (Bluetooth SPP for the field link, USB CDC for the
+   debug/control link): each transport runs its own line discipline, and a response is
+   always sent back on the transport the request came from. Two requests may still not
+   be processed concurrently (cooperative dispatch), and a paginated transfer session
+   is unique across transports: a second session request answers `BUSY` until the first
+   one terminates. A transport drop resets every session living on that transport.
 
 # Frame grammar
 
 ```
 CMD|<NAME>|<SEQ>|<ARGS>       client → device (request)
-NEXT|<SEQ>|                   client → device (pull the next page of an open transfer)
-OK|<NAME>|<SEQ>|<PAYLOAD>     device → client (success response)
+NEXT|<SEQ>                    client → device (pull the next page of an open transfer)OK|<NAME>|<SEQ>|<PAYLOAD>     device → client (success response)
 ERR|<NAME>|<SEQ>|<CODE>       device → client (error response)
 EVT|<NAME>|<PAYLOAD>          device → client (spontaneous event/telemetry)
 ```
@@ -201,6 +209,7 @@ Canonical `ERR` codes (common set — shared by every command):
 | `NOT_FOUND` | requested sample/timestamp outside of what the memory holds |
 | `UNKNOWN_CMD` | wire name not in the command table |
 | `BUSY` | a previous bulk transfer is still being drained (transient, retry) |
+| `NOT_IMPLEMENTED` | command is known but has no handler yet (firmware work in progress) |
 
 Command-specific codes may be appended after this common set (the firmware marks the
 boundary with a sentinel in `CommandError_t`); they are never inserted in between, so the
@@ -210,17 +219,22 @@ are text tokens, an unknown one never breaks the frame parse.
 # Layering (implementation guide)
 
 ```
-Transport   SPP byte stream         | GATT NUS-style (RX char + TX char notify)
-Framing     line text (\n)          | line text (\n, one frame ≤ 240 B per notification)
+Transport   SPP byte stream         | USB CDC byte stream | GATT NUS-style (RX char + TX char notify)
+Framing     line text (\n)          | line text (\n)      | line text (\n, one frame ≤ 240 B per notification)
 Codec       CSV text                | CSV text today, protobuf possible later (magic byte)
-Handlers    cmd_set_mode, cmd_get_range, ...  (serialization-agnostic: values in, values out)
+Handlers    cmd_set_mode, cmd_get_range, ...  (application layer: pre-wired to the
+            application modules — Config, RingBuffer, ... — never to the transport)
 App         Config, RingBuffer, transfer session (never aware of the protocol)
 ```
 
-* The firmware dispatcher (`commands_dispatch(line, config, response)`) is pure: line in,
-  response out, no transport dependency — testable on host without any Bluetooth hardware.
-* Command handlers receive decoded argument tokens and return the response payload plus a
-  status; they know neither the wire format nor the transport.
+* The firmware dispatcher (`command_dispatcher_dispatch(request, out_line, capacity)`) is
+  pure: parsed request in, encoded response line out, no transport dependency — testable
+  on host without any Bluetooth hardware.
+* Command handlers are application-layer components: each of them is pre-wired to the
+  application modules it needs through typed accessors (e.g. `config_get()`, the ring
+  buffer API) instead of receiving dependencies through the dispatcher. They decode the
+  argument tokens, return the response payload plus a status, and know neither the wire
+  format nor the transport.
 * The GATT mapping (Pico W) is a Nordic-UART-style service: one write characteristic for
   `CMD` frames, one notify characteristic for `OK`/`ERR`/`EVT` frames. A frame that does
   not fit a notification is fragmented; the client reassembles until `\n`.

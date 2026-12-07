@@ -62,8 +62,8 @@ static SlidingWindow sliding_window_probe_1; // sliding window for probe 1
 static SlidingWindow sliding_window_probe_2; // sliding window for probe 2
 
 
-// Firmware configuration (smoothing window size, sensor refresh rate, logging rate, working mode)
-static Config firmware_config;
+// Firmware configuration (smoothing window size, sensor refresh rate, logging rate,
+// working mode) lives in the config module: use config_get() to access it.
 
 // Hardware SPI driver for the two temperature probes using MAX6675 chip (MbedSPI ctor takes Arduino pin numbers).
 arduino::MbedSPI spi_bus(PIN_MAX_MISO, PIN_MAX_MOSI, PIN_MAX_SCK);

@@ -59,4 +59,13 @@ struct Config
     WorkingModes working_mode = AutoLogging;                        // Current working mode of the logger
 };
 
+/**
+ * @brief Typed access to the single firmware configuration instance.
+ * The config module owns the instance (see config.cpp): application-side code (command
+ * handlers, main loop) pulls it through this accessor instead of sharing raw globals.
+ * @note single cooperative execution context (no ISR/RTOS access).
+ * @return the firmware configuration instance
+ */
+Config* config_get(void);
+
 #endif // CONFIG_HEADER
