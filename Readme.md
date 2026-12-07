@@ -7,7 +7,7 @@ I'm building one from spare parts (plus a few things I still had to order).
 
 I also reused a daughter board from a previous HV project ([NanoFridgeThermostat](https://github.com/bebenlebricolo/NanoFridgeThermostat)),
 since it was designed as a self-contained opto-isolated triac switching board. A revisited
-schematic for this project lives in `Electronics/PicoReflowOven/`.
+schematic for this project lives in `Electronics/Volute/`.
 
 <br>
 
@@ -106,7 +106,7 @@ The profile table is extensible (paste alloy × board thermal mass) — not a ha
 ## Repo layout
 
 ```
-PicoReflowOven/
+Volute/
 ├── Readme.md                  ← you are here
 ├── AGENTS.md                  ← rules for AI agents working in this repo
 ├── Docs/
@@ -114,7 +114,7 @@ PicoReflowOven/
 │   └── DesignDeepDive.md      ← technical deep dive (oven analysis, safety, pinout, protocol…)
 ├── Electronics/
 │   ├── Readme.md              ← HT daughter board, triac, wiring, BOM
-│   └── PicoReflowOven/        ← KiCad schematic + PCB (pinout reference)
+│   └── Volute/        ← KiCad schematic + PCB (pinout reference)
 └── Firmware/
     └── Readme.md              ← firmware layers, pinout, USB protocol
 ```

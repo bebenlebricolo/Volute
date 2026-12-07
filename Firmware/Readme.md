@@ -3,7 +3,7 @@
 This folder will host the Pico firmware (C++ / pico-sdk) for the main board of this project.
 
 The firmware is structured in **3 layers**. The pinout and HMI model are **frozen** — see below.
-**Pinout reference: the KiCad schematic `Electronics/PicoReflowOven/PicoReflowOven.kicad_sch`**
+**Pinout reference: the KiCad schematic `Electronics/Volute/Volute.kicad_sch`**
 (net labels at the Pico pins). Decision history: `Docs/InitialContext.md`; integrated specs:
 `Docs/DesignDeepDive.md`.
 

@@ -5,7 +5,7 @@
 	(uuid "00b857e3-9865-4585-8510-567df6df8a9b")
 	(paper "A4")
 	(title_block
-		(title "PicoReflowOven main board")
+		(title "Volute main board")
 		(date "2026-11-14")
 		(rev "1")
 	)
@@ -7339,7 +7339,7 @@
 			(uuid "5c406786-9500-4b50-bca4-8165a65a5ff8")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "H2")
 					(unit 1)
@@ -7418,7 +7418,7 @@
 			(uuid "ae9277b1-e6b4-4e55-aebc-a2a3221a0174")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "#PWR01")
 					(unit 1)
@@ -7500,7 +7500,7 @@
 			(uuid "9dfc5a22-f65b-4389-b8e0-401e427b4666")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "J4")
 					(unit 1)
@@ -7582,7 +7582,7 @@
 			(uuid "cebfd0e1-8997-4ea1-bdb2-c109f8d1147e")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "D3")
 					(unit 1)
@@ -7664,7 +7664,7 @@
 			(uuid "5fcaf48b-14ed-482c-8467-fc52f5a2050c")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "D2")
 					(unit 1)
@@ -7772,7 +7772,7 @@
 			(uuid "62dddd5b-36e9-4957-ad08-2b989e2a60f7")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "J9")
 					(unit 1)
@@ -7851,7 +7851,7 @@
 			(uuid "dad8b8dc-2eea-4e19-b013-2d5117180e96")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "#PWR03")
 					(unit 1)
@@ -7933,7 +7933,7 @@
 			(uuid "93efedb3-4f27-4f61-a8c0-acb922329cb7")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "R3")
 					(unit 1)
@@ -8033,7 +8033,7 @@
 			(uuid "56c675b9-1efa-4637-8f63-4339c3e53d25")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "J7")
 					(unit 1)
@@ -8143,7 +8143,7 @@
 			(uuid "ddb4f89e-02f1-4be6-b6d5-d5d6b0a33a2e")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "Q1")
 					(unit 1)
@@ -8234,7 +8234,7 @@
 			(uuid "ef53fdf3-593e-44b5-b68b-db87bd79c42a")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "J1")
 					(unit 1)
@@ -8344,7 +8344,7 @@
 			(uuid "1586e53e-582b-436c-b262-085ce3cc4618")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "Q3")
 					(unit 1)
@@ -8423,7 +8423,7 @@
 			(uuid "04d50f7a-4d33-4d7b-90e9-bc3927865922")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "#PWR013")
 					(unit 1)
@@ -8503,7 +8503,7 @@
 			(uuid "15ff22f1-84d0-4dcf-952f-2310eed45bf8")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "R8")
 					(unit 1)
@@ -8585,7 +8585,7 @@
 			(uuid "6569f080-46be-4f52-bf2b-6dfbaa98cb05")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "R9")
 					(unit 1)
@@ -8663,7 +8663,7 @@
 			(uuid "c3b13a3f-aca7-4a44-ba7a-d07645ca15d8")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "#PWR06")
 					(unit 1)
@@ -8742,7 +8742,7 @@
 			(uuid "3954d408-1186-4c31-b3c2-dc89a0b91b0d")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "#PWR08")
 					(unit 1)
@@ -8827,7 +8827,7 @@
 			(uuid "9f5c51c4-99da-449d-bae7-3fe9e997d882")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "J2")
 					(unit 1)
@@ -8903,7 +8903,7 @@
 			(uuid "6ba0ac02-7303-4d34-aa84-696274bdbff6")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "H1")
 					(unit 1)
@@ -8985,7 +8985,7 @@
 			(uuid "bf5e8fa2-fb20-4e2f-8f7b-6a4be67fbe36")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "R1")
 					(unit 1)
@@ -9061,7 +9061,7 @@
 			(uuid "bf61b41b-2aec-4de7-b745-fdccdd4b9e55")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "H3")
 					(unit 1)
@@ -9140,7 +9140,7 @@
 			(uuid "bb2e8518-2ab6-4773-ac25-a57b0b03d4cd")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "#PWR04")
 					(unit 1)
@@ -9222,7 +9222,7 @@
 			(uuid "4c3f7da8-91d2-42f4-8445-504cbc07e6ba")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "J13")
 					(unit 1)
@@ -9303,7 +9303,7 @@
 			(uuid "bfa62c29-3aad-4f85-8671-eb92314ad925")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "J5")
 					(unit 1)
@@ -9382,7 +9382,7 @@
 			(uuid "5fe02f55-742b-4676-84ab-41da980b77db")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "#PWR012")
 					(unit 1)
@@ -9460,7 +9460,7 @@
 			(uuid "2172a9cd-4118-4a81-ac54-3db80375249a")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "#PWR07")
 					(unit 1)
@@ -9539,7 +9539,7 @@
 			(uuid "b86664dd-61fa-47d0-9ef1-53007cb7a09d")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "#PWR011")
 					(unit 1)
@@ -9621,7 +9621,7 @@
 			(uuid "942b9909-fa6a-4046-ad68-320e59e0a3fa")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "D1")
 					(unit 1)
@@ -9700,7 +9700,7 @@
 			(uuid "5e37d951-9547-4a86-9eb8-6044b779f8e1")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "#PWR02")
 					(unit 1)
@@ -9791,7 +9791,7 @@
 			(uuid "042a52b7-a2e3-4ff9-ac94-48312ccdd985")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "J3")
 					(unit 1)
@@ -9987,7 +9987,7 @@
 			(uuid "7ec7594b-5f01-4e82-812e-551f4abfbef4")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "A1")
 					(unit 1)
@@ -10066,7 +10066,7 @@
 			(uuid "e879b56d-ec9b-44df-8d58-6ad04cb44abe")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "#PWR010")
 					(unit 1)
@@ -10144,7 +10144,7 @@
 			(uuid "e1cfe08b-51cd-4566-95bd-61858d4694f0")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "#PWR05")
 					(unit 1)
@@ -10226,7 +10226,7 @@
 			(uuid "8e95ad42-a943-45e0-84a9-485a9747ef4c")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "R2")
 					(unit 1)
@@ -10305,7 +10305,7 @@
 			(uuid "eccca56f-bcc3-4d96-a376-8f6012a9b1e3")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "#PWR09")
 					(unit 1)
@@ -10387,7 +10387,7 @@
 			(uuid "4621e0c4-c2d4-42e1-b0e7-fc017acca529")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "J11")
 					(unit 1)
@@ -10469,7 +10469,7 @@
 			(uuid "1a747059-b92c-4e8f-bca4-d1c15d5a28a1")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "J12")
 					(unit 1)
@@ -10547,7 +10547,7 @@
 			(uuid "7d158dbf-4938-4baf-aaee-da3725bb5525")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "#FLG01")
 					(unit 1)
@@ -10625,7 +10625,7 @@
 			(uuid "38f21107-5b71-4257-ba80-4e6296929ba2")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "TP2")
 					(unit 1)
@@ -10703,7 +10703,7 @@
 			(uuid "a3c03a01-202d-4a88-8fe6-ed6451980b7e")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "TP1")
 					(unit 1)
@@ -10781,7 +10781,7 @@
 			(uuid "7d7f85ce-36f0-44d7-99ba-0fa4512abead")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "#PWR014")
 					(unit 1)
@@ -10863,7 +10863,7 @@
 			(uuid "47aba5d5-72e5-44aa-a5d2-d65084bd715f")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "R6")
 					(unit 1)
@@ -10943,7 +10943,7 @@
 			(uuid "5292f804-88e2-47c6-9050-a7630a01c5dc")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "R5")
 					(unit 1)
@@ -11037,7 +11037,7 @@
 			(uuid "9f1069dd-a828-4dc0-9fad-bc5ee3c00444")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "J6")
 					(unit 1)
@@ -11119,7 +11119,7 @@
 			(uuid "d65c77a2-ee6e-456b-9134-c9d6d5bf0dfb")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "SW1")
 					(unit 1)
@@ -11204,7 +11204,7 @@
 			(uuid "172af262-297f-4112-8806-9f5b9d087b2a")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "J10")
 					(unit 1)
@@ -11284,7 +11284,7 @@
 			(uuid "f08a9346-e9f0-4f75-ab60-b659d0b8ea13")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "R4")
 					(unit 1)
@@ -11372,7 +11372,7 @@
 			(uuid "7320523b-8a78-4c35-b8b3-43712d6fb9e7")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "J8")
 					(unit 1)
@@ -11454,7 +11454,7 @@
 			(uuid "48acae81-a11e-4735-bf87-47779f0d3f3c")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "R7")
 					(unit 1)
@@ -11532,7 +11532,7 @@
 			(uuid "8e4bcfd8-ea08-4eb7-86c8-92f3a66f1b58")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "#PWR015")
 					(unit 1)
@@ -11610,7 +11610,7 @@
 			(uuid "271f11e2-fb79-457e-a8e8-24244b06fead")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "TP3")
 					(unit 1)
@@ -11688,7 +11688,7 @@
 			(uuid "32f5de77-cac0-4eda-81df-821baae22b2b")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "#PWR016")
 					(unit 1)
@@ -11798,7 +11798,7 @@
 			(uuid "84e70ec4-cf5e-4873-bef4-8067eefea345")
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(reference "Q2")
 					(unit 1)
@@ -11856,7 +11856,7 @@
 			)
 		)
 		(instances
-			(project "PicoReflowOven"
+			(project "Volute"
 				(path "/00b857e3-9865-4585-8510-567df6df8a9b"
 					(page "3")
 				)

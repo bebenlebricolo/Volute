@@ -9,7 +9,7 @@
   },
   "GeneralSpecs": {
     "ProjectId": {
-      "Name": "PicoReflowOven",
+      "Name": "Volute",
       "GUID": "5069636f-5265-4666-9c6f-774f76656e2e",
       "Revision": "rev?"
     },
@@ -34,47 +34,47 @@
   ],
   "FilesAttributes": [
     {
-      "Path": "PicoReflowOven-F_Cu.gbr",
+      "Path": "Volute-F_Cu.gbr",
       "FileFunction": "Copper,L1,Top",
       "FilePolarity": "Positive"
     },
     {
-      "Path": "PicoReflowOven-B_Cu.gbr",
+      "Path": "Volute-B_Cu.gbr",
       "FileFunction": "Copper,L2,Bot",
       "FilePolarity": "Positive"
     },
     {
-      "Path": "PicoReflowOven-F_Paste.gbr",
+      "Path": "Volute-F_Paste.gbr",
       "FileFunction": "SolderPaste,Top",
       "FilePolarity": "Positive"
     },
     {
-      "Path": "PicoReflowOven-B_Paste.gbr",
+      "Path": "Volute-B_Paste.gbr",
       "FileFunction": "SolderPaste,Bot",
       "FilePolarity": "Positive"
     },
     {
-      "Path": "PicoReflowOven-F_Silkscreen.gbr",
+      "Path": "Volute-F_Silkscreen.gbr",
       "FileFunction": "Legend,Top",
       "FilePolarity": "Positive"
     },
     {
-      "Path": "PicoReflowOven-B_Silkscreen.gbr",
+      "Path": "Volute-B_Silkscreen.gbr",
       "FileFunction": "Legend,Bot",
       "FilePolarity": "Positive"
     },
     {
-      "Path": "PicoReflowOven-F_Mask.gbr",
+      "Path": "Volute-F_Mask.gbr",
       "FileFunction": "SolderMask,Top",
       "FilePolarity": "Negative"
     },
     {
-      "Path": "PicoReflowOven-B_Mask.gbr",
+      "Path": "Volute-B_Mask.gbr",
       "FileFunction": "SolderMask,Bot",
       "FilePolarity": "Negative"
     },
     {
-      "Path": "PicoReflowOven-Edge_Cuts.gbr",
+      "Path": "Volute-Edge_Cuts.gbr",
       "FileFunction": "Profile",
       "FilePolarity": "Positive"
     }
