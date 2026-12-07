@@ -1,8 +1,7 @@
 // Static command-to-handler wiring (declared in command_handlers.h).
 // Defined in C, not C++: array designated initializers ([Command] = handler, robust to
 // enum reordering) are a C feature the firmware C++ toolchain does not support. The
-// handlers themselves live in command_handlers.cpp (C++, application types): their C
-// linkage (command_handlers.h) is what this table references.
+// handlers themselves (command_handlers.c) are pure C as well.
 #include "command_handlers.h"
 
 // Execution-side source of truth of the command set, indexed by the Command_t enum

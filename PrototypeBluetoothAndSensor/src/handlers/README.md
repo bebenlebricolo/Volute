@@ -19,8 +19,8 @@ Rules of the house:
 * Never touch hardware directly (Arduino/hal calls): samples come from the ring buffer,
   time from an RTC module, ... That is what keeps every handler testable on the host
   (`pio test -e native`).
-* Implemented in C++ (they consume application types such as `Config`, see `config.h`),
-  with C linkage so the dispatcher table stays pure C.
+* Pure C, like the application modules they are pre-wired to (config module, ring
+  buffer, ...). The C++ of the project is confined to the Arduino glue (`main.cpp`).
 * A new command is: an enum entry (`commands.h`), a wire name (resolver table), a handler
   here, and an entry in `CommandHandler_Table` (command_handlers.cpp).
 

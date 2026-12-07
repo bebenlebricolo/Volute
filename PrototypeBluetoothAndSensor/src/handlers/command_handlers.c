@@ -1,7 +1,6 @@
 // Application-layer command handlers: pre-wired to the application modules
-// (see command_handlers.h). Implemented in C++ (they consume application types such as
-// Config, see config.h) while keeping a C linkage so that the handler table in
-// command_dispatcher.c stays pure C.
+// (see command_handlers.h). Pure C (the application modules such as the config module
+// are C too): the handler table in command_handler_table.c references them directly.
 
 #include "command_handlers.h"
 
@@ -43,7 +42,7 @@ CommandError_t cmd_set_mode(const CommandMessage_t* request,
                             uint16_t* payload_length)
 {
     // Pre-wired dependency: the config module owns the single firmware instance.
-    struct Config* config = config_get();
+    Config* config = config_get();
 
     // Args grammar: auto | server (see the protocol doc)
     const char* applied_token = NULL;
