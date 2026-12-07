@@ -6,7 +6,7 @@
 #include "data/ring_buffer.h"
 #include "filters/sliding_window.h"
 #include "config.h"
-#include "commands.h"
+#include "commands/commands.h"
 #include "bluetooth/bluetooth.h"
 
 // ---------------------------------------------------------------------------
@@ -68,12 +68,28 @@ static Config firmware_config;
 // Hardware SPI driver for the two temperature probes using MAX6675 chip (MbedSPI ctor takes Arduino pin numbers).
 arduino::MbedSPI spi_bus(PIN_MAX_MISO, PIN_MAX_MOSI, PIN_MAX_SCK);
 
+static void log_usb(String message)
+{
+    Serial.print(message);
+}
+
+static void init_usb_serial_logging()
+{
+    Serial.begin(USB_BAUD);
+    uint32_t t0 = millis();
+    while (!Serial && millis() - t0 < 2000)
+    {
+        // wait for the USB host, but never block forever
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Logging: every line goes to the USB serial port AND to the HC-06
 // ---------------------------------------------------------------------------
-static void logBoth(const String& line, BluetoothSppDevice& ble_device)
+static void log_both(const String& line, BluetoothSppDevice& ble_device)
 {
-    Serial.println(line);   // USB CDC (Serial monitor)
+    log_usb(line); // USB CDC (Serial monitor)
+
     // Note: send() owns the status policy (it accepts READY and NEW_DATA_AVAILABLE alike);
     // checking the status here would silently skip logs whenever incoming data is pending.
     BluetoothError ble_error = ble_device.send(line.c_str(), line.length());
@@ -158,12 +174,13 @@ bool temp_probe_connected(uint16_t raw_temp_data)
 
 static BluetoothSppDevice bt_spp; // HC-06 wired on Serial1
 
+
 /**
 * @brief Configures the HC-06 module on Serial1 (name, pin code) at boot.
 * AT config is attempted at every boot; the module only answers while unpaired,
 * otherwise we stay in data mode at the regular baud rate.
 */
-static void configureHC06()
+static void init_bluetooth()
 {
     bt_spp.device_kind = BleDeviceKind::BLE_SPP_HC_06;
     bt_spp.uart_config.baud_rate = BT_BAUD;
@@ -173,8 +190,9 @@ static void configureHC06()
     BluetoothError error = bt_spp.init();
     if (error != BluetoothError::BLE_ERROR_OK)
     {
-        Serial.print("[BT] HC-06 init error: ");
-        Serial.println(static_cast<int>(error));
+        char message[30U] = {0};
+        snprintf(message, 30U, "[BT] HC-06 init error: %d", static_cast<int>(error));
+        log_usb(message);
     }
 }
 
@@ -195,21 +213,15 @@ void setup() {
     digitalWrite(TEMP_PROBE_1_CS_PIN, HIGH);
     digitalWrite(TEMP_PROBE_2_CS_PIN, HIGH);
 
-    Serial.begin(USB_BAUD);
-    uint32_t t0 = millis();
-    while (!Serial && millis() - t0 < 2000)
-    {
-        // wait for the USB host, but never block forever
-    }
+    init_usb_serial_logging();
 
     spi_bus.begin();
 
     // HC-06 on Serial1 at its standard baud. AT config is attempted at every boot;
     // the module only answers while unpaired, otherwise we stay in data mode.
-    configureHC06();
+    init_bluetooth();
 
-    Serial.println("[BOOT] Pico thermocouple + HC-06 logger ready");
-    Serial1.println("[BOOT] Pico thermocouple + HC-06 logger ready");
+    log_both("[BOOT] Pico thermocouple + HC-06 logger ready", bt_spp);
 }
 
 void loop()
@@ -262,15 +274,13 @@ void loop()
     {
         lastRead = now;
 
+        // 2 synchronous reads, not the most efficient...
         temp_1_raw = read_temperature_hex(TEMP_PROBE_1_CS_PIN);
         temp_2_raw = read_temperature_hex(TEMP_PROBE_2_CS_PIN);
 
-        delayMicroseconds(200); // CS high briefly between frames (same held conversion)
-
-
         if(temp_1_raw != 0x0000 && !temp_probe_connected(temp_1_raw))
         {
-            logBoth(String("TEMP1,") + String(now / 1000.0, 2) + ",PROBE_1_NOT_CONNECTED", bt_spp);
+            log_both(String("TEMP1,") + String(now / 1000.0, 2) + ",PROBE_1_NOT_CONNECTED", bt_spp);
         }
         else
         {
@@ -279,12 +289,12 @@ void loop()
             probe_1_smoothed = sliding_window_probe_1.smooth((uint16_t)(temp_1_celsius * 100)); // store as integer (Celsius * 100)
             char buffer[64];
             sprintf(buffer, "TEMP1,%lu,%.2f", now / 1000, probe_1_smoothed / 100.0);
-            logBoth(buffer, bt_spp);
+            log_both(buffer, bt_spp);
         }
 
         if(temp_2_raw != 0x0000 && !temp_probe_connected(temp_2_raw))
         {
-            logBoth(String("TEMP2,") + String(now / 1000.0, 2) + ",PROBE_2_NOT_CONNECTED", bt_spp);
+            log_both(String("TEMP2,") + String(now / 1000.0, 2) + ",PROBE_2_NOT_CONNECTED", bt_spp);
         }
         else
         {
@@ -294,7 +304,7 @@ void loop()
 
             char buffer[64];
             sprintf(buffer, "TEMP2,%lu,%.2f", now / 1000, probe_2_smoothed / 100.0);
-            logBoth(buffer, bt_spp);
+            log_both(buffer, bt_spp);
         }
 
         // Handle temperature samples for both probes and store them in the ring buffer.
@@ -314,7 +324,7 @@ void loop()
 
         if (ring_buffer.push(ring_sample) != RING_BUFFER_OK)
         {
-            // logBoth(String("ERROR,RING_BUFFER_FULL,") + String(now / 1000.0, 2));
+            // log_both(String("ERROR,RING_BUFFER_FULL,") + String(now / 1000.0, 2));
         }
         else
         {
@@ -327,12 +337,12 @@ void loop()
     if (last_button_state == HIGH && state == LOW)
     {
         digitalWrite(STATUS_LED, HIGH); // toggle the onboard LED
-        logBoth(String("EVENT,BUTTON,") + String(millis() / 1000.0, 2), bt_spp);
+        log_both(String("EVENT,BUTTON,") + String(millis() / 1000.0, 2), bt_spp);
     }
     else if (last_button_state == LOW && state == HIGH)
     {
         digitalWrite(STATUS_LED, LOW); // toggle the onboard LED
-        logBoth(String("EVENT,BUTTON_RELEASE,") + String(millis() / 1000.0, 2), bt_spp);
+        log_both(String("EVENT,BUTTON_RELEASE,") + String(millis() / 1000.0, 2), bt_spp);
     }
 
 

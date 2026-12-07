@@ -1,0 +1,237 @@
+# Bluetooth link protocol
+
+This document specifies the communication protocol between a Bluetooth client device (e.g. a
+smartphone) and the embedded device (Pico + sensors, with an HC-05/06 SPP module — or a Pico W
+with its onboard Cypress BLE chip).
+
+It is the reference for both sides of the link: the embedded firmware (`commands/` layer) and
+any client application (Android, iOS, desktop terminal).
+
+# Constraints
+
+This communication layer should be able to encode:
+* Client → device commands (downstream link)
+* Device → client responses (OK / ERROR)
+* Simple commands (set a property — the device acknowledges and/or returns a status)
+* Single commands with paginated responses (bulk data transfer)
+
+# Hardware limitations
+
+* The SPP link (Bluetooth Classic, HC-05/06) is limited to a few tens of kilobytes per second
+  of application payload (about 20 – 50 kB/s). The UART baud rate is *not* the bottleneck:
+  the radio is.
+* Bluetooth GATT (BLE, Pico W / CYW43439) is limited to notification-size payloads (up to
+  about 244 bytes per notification with a negotiated MTU). Longer frames must be fragmented
+  across several notifications and reassembled by the client.
+* The Pico W chip does NOT support Bluetooth Classic: SPP is impossible on that hardware.
+  The protocol therefore has to be portable between a raw byte stream (SPP) and a
+  characteristic/notify model (GATT) without changing its framing rules.
+* iOS devices do not support SPP for non-Apple certified hardware — the Pico W / GATT path is what makes the project
+  usable on iPhones.
+
+# Design principles
+
+1. **Line-oriented text frames** (NMEA-style). One frame = one `\n`-terminated line of
+   7-bit ASCII, pipe-separated top-level fields. Text is self-synchronizing: a corrupted or
+   truncated frame is discarded, and the stream resynchronizes on the next `\n`.
+2. **Bounded frames.** Every frame fits in a single GATT notification (see frame limits
+   below). A frame never depends on stream semantics such as "everything that follows".
+3. **Transport-agnostic payload.** Commands and events are defined independently of the
+   transport; only the reassembly logic is shared (a line may span several GATT
+   notifications, exactly like a line may span several UART reads).
+4. **Pull-based throttling.** Bulk data is paginated and the client pulls the next page.
+   Flow control is a protocol property, not a side effect of device-side buffering.
+5. **A single exclusive client.** The protocol assumes one connected client issuing one
+   request at a time. There is no multiplexing; a connection drop resets every session.
+
+# Frame grammar
+
+```
+CMD|<NAME>|<SEQ>|<ARGS>       client → device (request)
+NEXT|<SEQ>|                   client → device (pull the next page of an open transfer)
+OK|<NAME>|<SEQ>|<PAYLOAD>     device → client (success response)
+ERR|<NAME>|<SEQ>|<CODE>       device → client (error response)
+EVT|<NAME>|<PAYLOAD>          device → client (spontaneous event/telemetry)
+```
+
+* The first field is the frame **type**: the link interleaves responses and spontaneous
+  telemetry, and the client dispatches on the type field — never on field count or payload
+  shape.
+* `<NAME>` is the ASCII wire name of the command (`SET_MODE`). Numeric command identifiers
+  are internal to the firmware and never appear on the wire.
+* `<SEQ>` is a client-chosen token echoed verbatim in `OK`/`ERR` frames. With a single
+  exclusive client it is not strictly required for correlation, but it makes debugging
+  trivially unambiguous. Recommended: incrementing integer.
+* `<ARGS>` / `<PAYLOAD>` contain only 7-bit ASCII tokens and numbers. The characters `|`,
+  `\n` and `\r` MUST NOT appear in a payload (see "No escaping" below).
+* `NEXT` is a framing primitive, not a command: it pulls the next page of the currently
+  open paginated session and therefore carries no command name. The device answers with
+  the session's command name in `OK`/`ERR`, so clients dispatch on `<NAME>` as usual.
+  A `NEXT` arriving with no open session is answered `ERR|NEXT|<SEQ>|BAD_STATE`.
+* Fields are separated by a single `|` (0x7C). Payloads use `,` (0x2C) as their internal
+  separator and `;` (0x3B) as their record separator.
+
+## Frame limits
+
+* Client → device frames: at most 128 bytes (commands are short).
+* Device → client frames: at most 240 bytes, so that one frame maps to exactly one GATT
+  notification and page sizes can be calibrated once for both transports.
+
+## No escaping — forbidden characters
+
+The payload grammar forbids `|`, `\n` and `\r` instead of escaping them. Payloads are
+numbers, enum tokens and CSV records; there is no free text. This keeps every parser
+trivial (tokenize on delimiters) and keeps the protocol debuggable from any serial
+terminal.
+
+## No checksum
+
+The transport is already reliable (L2CAP retransmits on both SPP and BLE; the Pico ↔
+HC-0x UART is short and soldered). The only realistic failure is a disconnection mid-frame,
+which the line discipline absorbs: the trailing half-line is discarded, and a fresh
+connection starts on a clean stream.
+
+## Reserved magic byte (future binary frames)
+
+A first byte with the high bit set (`>= 0x80`) is reserved for future binary frames
+(`[flag][len:2][payload]`, e.g. protobuf-encoded bulk data) on the same stream. ASCII text
+frames always start below `0x80`, so the two framings can coexist unambiguously. This
+reservation exists so that adding binary bulk later never breaks existing text clients.
+
+# Commands
+
+Command wire names map 1:1 to the firmware `Command_t` enum (`commands/commands.h`).
+Adding a command is a table entry in the firmware, not a protocol change. The firmware
+lookup table (`CommandHandler_Lookup`) is the single source of truth for wire names and
+favors compact forms over their (more verbose) enum counterparts.
+
+| Wire name | Direction | Args | OK payload |
+|---|---|---|---|
+| `GET_INFO` | client → device | — | `PROT=<n>,FW=<version>,HW=<name>` |
+| `SET_MODE` | client → device | `auto` \| `server` | the new mode token |
+| `GET_STATUS` | client → device | — | status tokens (see Status events) |
+| `GET_TEMP` | client → device | — | `p1=<°C>,p2=<°C>` |
+| `GET_TEMP_UNCAL` | client → device | — | `p1=<°C>,p2=<°C>` |
+| `SET_TEMP_CAL` | client → device | `probe,temp` | applied values |
+| `SET_SENSOR_RATE` | client → device | rate token | applied value |
+| `GET_SENSOR_RATE` | client → device | — | rate token |
+| `SET_WINDOW_SIZE` | client → device | integer | applied value |
+| `GET_WINDOW_SIZE` | client → device | — | integer |
+| `USE_SMOOTHING` | client → device | `on` \| `off` | applied value |
+| `GET_LOG_RATE` | client → device | — | rate token (auto-logging mode) |
+| `SET_LOG_RATE` | client → device | rate token | applied value (auto-logging mode) |
+| `GET_TEMP_SAMPLE` | client → device | addressing args (see below) | one CSV sample row |
+| `GET_TEMP_RANGE` | client → device | addressing args (see below) | first page, paginated |
+| `SET_TIME` | client → device | unix epoch seconds | applied value |
+| `CLEAR_MEMORY` | client → device | — | — |
+
+Notes:
+* `GET_INFO` is the versioning hook: any client SHOULD start the session with it.
+* Mode-dependent commands (`GET_LOG_RATE`, `GET_TEMP_SAMPLE`, `GET_TEMP_RANGE`, ...) return
+  `ERR|<NAME>|<SEQ>|BAD_STATE` when called in the wrong working mode.
+* `SET_MODE` MUST terminate any active paginated transfer session.
+
+## Sample addressing (ServerMode)
+
+Three addressing styles for `GET_TEMP_SAMPLE` / `GET_TEMP_RANGE` (exact tokens TBD):
+* by timestamp: `ts=<1/4 s unit>`,
+* by absolute sample index: `idx=<n>`,
+* relative: `ref=oldest|newest,n=<count>`.
+
+## Sample row format
+
+One ring buffer sample as a CSV record (fields separated by `,`, records by `;`):
+
+```
+<index>,<timestamp>,<p1_corrected>,<p1_unfiltered>,<p2_corrected>,<p2_unfiltered>
+```
+
+* `<index>`: sample counter (wraps at 65535),
+* `<timestamp>`: device uptime in 1/4 s units,
+* temperatures in °C, two decimals.
+
+# Paginated transfer (GET_TEMP_RANGE)
+
+Bulk retrieval is a pull-based, snapshotted, paginated session:
+
+1. `CMD|GET_TEMP_RANGE|42|<addressing args>` — the device freezes the target sample range
+   (`from`, `to`) and answers with the first page:
+   `OK|GET_TEMP_RANGE|42|MORE,<page_from>,<page_to>,<remaining>;<row>;<row>;...`
+2. The client pulls the next page with `NEXT|43|`. The device answers with the session's
+   command name and the `NEXT` frame's sequence token:
+   `OK|GET_TEMP_RANGE|43|MORE,<page_from>,<page_to>,<remaining>;<row>;...`
+3. Each page carries its own sample index bounds (`page_from`, `page_to`), so the client can
+   detect gaps or duplicates on its own (e.g. a lost `NEXT` and a client retry).
+4. The last page carries `LAST` instead of `MORE` and terminates the session.
+5. The page size (number of rows) is computed by the firmware from the frame limit — it is
+   never negotiated.
+6. **Overlap guard:** the ring buffer keeps being written while the session is open. Before
+   serving a page, the device checks that the page start has not been overwritten by the
+   circular write. If it has, it answers `ERR|GET_TEMP_RANGE|<SEQ>|RANGE_LOST` and the session
+   dies. With a 30-minute buffer and multi-second transfers this is mostly theoretical
+   (e.g. a client stalling for half an hour), but the device must never serve silently
+   corrupted data.
+
+Session lifecycle: the session lives in the connection. It dies on `LAST`, on `RANGE_LOST`,
+on `SET_MODE`, and on disconnection. There is no timeout-based revival: a client that
+reconnects starts a new query.
+
+# Events
+
+Spontaneous telemetry sent by the device in AutoLogging mode (and any other mode for status
+events). Same line discipline, first field `EVT`:
+
+```
+EVT|TEMP|<t>,<p1>,<p2>            periodic temperatures (AutoLogging)
+EVT|BUTTON|<t>,<pressed|released>
+EVT|PROBE|<probe>,<connected|lost>
+```
+
+(Exact event payloads are aligned with the existing log lines during implementation.)
+
+# Error codes
+
+Canonical `ERR` codes (common set — shared by every command):
+
+| Code | Meaning |
+|---|---|
+| `BAD_ARGS` | malformed or out-of-range arguments |
+| `BAD_STATE` | command not available in the current working mode |
+| `RANGE_LOST` | paginated session data overwritten by the ring buffer |
+| `NOT_FOUND` | requested sample/timestamp outside of what the memory holds |
+| `UNKNOWN_CMD` | wire name not in the command table |
+| `BUSY` | a previous bulk transfer is still being drained (transient, retry) |
+
+Command-specific codes may be appended after this common set (the firmware marks the
+boundary with a sentinel in `CommandError_t`); they are never inserted in between, so the
+common codes are stable. Clients MUST treat an unknown code as a generic failure: codes
+are text tokens, an unknown one never breaks the frame parse.
+
+# Layering (implementation guide)
+
+```
+Transport   SPP byte stream         | GATT NUS-style (RX char + TX char notify)
+Framing     line text (\n)          | line text (\n, one frame ≤ 240 B per notification)
+Codec       CSV text                | CSV text today, protobuf possible later (magic byte)
+Handlers    cmd_set_mode, cmd_get_range, ...  (serialization-agnostic: values in, values out)
+App         Config, RingBuffer, transfer session (never aware of the protocol)
+```
+
+* The firmware dispatcher (`commands_dispatch(line, config, response)`) is pure: line in,
+  response out, no transport dependency — testable on host without any Bluetooth hardware.
+* Command handlers receive decoded argument tokens and return the response payload plus a
+  status; they know neither the wire format nor the transport.
+* The GATT mapping (Pico W) is a Nordic-UART-style service: one write characteristic for
+  `CMD` frames, one notify characteristic for `OK`/`ERR`/`EVT` frames. A frame that does
+  not fit a notification is fragmented; the client reassembles until `\n`.
+
+# Future work
+
+* **Binary bulk frames** (magic byte ≥ `0x80`, length-prefixed) with protobuf payloads
+  (nanopb on the firmware side, native protobuf in the apps). Motivation: schema
+  versioning and multi-language tooling — not transport compatibility, which the text
+  protocol already provides. Decode tooling (`protoc --decode_raw`) replaces the terminal
+  for captured streams.
+* **Pico W / GATT transport** with the same protocol, for iPhone support.
+* Calibration of the page size against the 240-byte frame limit on real hardware.
+* Exact addressing tokens for sample queries (timestamp / index / relative).
