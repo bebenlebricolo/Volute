@@ -39,7 +39,7 @@ static BluetoothError hc_0x_send_at_cmd(const char* src_cmd,
                                         uint32_t timeout_ms,
                                         /* out */ char * const response_buffer,
                                         /* out */ uint8_t * const out_buf_length,
-                                        /* out */ uint8_t * const total_bytes_received);
+                                        /* out */ uint16_t * const total_bytes_received);
 static BluetoothError hc_0x_check_ready(bool needs_termination);
 static BluetoothConnectionState hc_0x_probe_state_pin(int8_t state_pin);
 static bool hc_0x_baud_to_rate(BluetoothSppBaudRates baud, uint32_t * const out_baud);
@@ -168,7 +168,7 @@ static BluetoothError hc_0x_send_at_cmd(const char* src_cmd,
                              uint32_t timeout_ms,
                              /* out */ char * const response_buffer,
                              /* out */ uint8_t * const out_buf_length,
-                             /* out */ uint8_t * const total_bytes_received)
+                             /* out */ uint16_t * const total_bytes_received)
 {
     // Note: because the AT commands are sent during the initialisation, we skip the
     // status check (upon completion, we'll switch to the "READY" state.)
@@ -190,7 +190,7 @@ static BluetoothError hc_0x_send_at_cmd(const char* src_cmd,
     uint32_t start = millis();
     uint32_t lastByte = start;
 
-    uint8_t received_bytes = 0;
+    uint16_t received_bytes = 0U;
 
     // May break before the end of the response if the response_buffer is too short
     while (millis() - start < timeout_ms)
@@ -219,9 +219,11 @@ static BluetoothError hc_0x_send_at_cmd(const char* src_cmd,
     BluetoothError status = BluetoothError::BLE_ERROR_OK;
     *total_bytes_received = received_bytes;
 
-    // Check if we're in a timeout situation
+    // Check if we're in a timeout situation: a timeout only means "nobody answered" when
+    // nothing was received — a (possibly late) response that did arrive is kept, the caller
+    // validates its content (e.g. the "OK" prefix).
     uint32_t total_duration = millis() - start;
-    if(total_duration >= timeout_ms)
+    if((total_duration >= timeout_ms) && (received_bytes == 0U))
     {
         status = BluetoothError::BLE_ERROR_CMD_TIMEOUT;
     }
@@ -274,7 +276,7 @@ static BluetoothError hc_0x_check_ready(bool needs_termination)
     char resp_buffer[RESP_BUF_SIZE] = {0};
 
     uint8_t resp_buf_size = RESP_BUF_SIZE;
-    uint8_t total_bytes = 0;
+    uint16_t total_bytes = 0U;
     BluetoothError error = hc_0x_send_at_cmd(cmd_buffer,
                                              cmd_buffer_length,
                                              BLE_UART_TX_TIMEOUT_MS,
@@ -383,7 +385,7 @@ static BluetoothError hc_06_apply_config(const char* ble_name, const char* ble_p
     const uint8_t RES_BUF_SIZE = 64U;
     char response_buffer[RES_BUF_SIZE] = {0};
     uint8_t res_buf_length = RES_BUF_SIZE;
-    uint8_t total_bytes = 0;
+    uint16_t total_bytes = 0U;
 
     // Set new name of the device after its boot.
     // AT+NAME + <Name>
@@ -395,6 +397,13 @@ static BluetoothError hc_06_apply_config(const char* ble_name, const char* ble_p
     {
         // TBD
         return error;
+    }
+
+    // The module answers "OKsetname" on success, "ERROR" otherwise: validate the content,
+    // not only the transport.
+    if((res_buf_length < 9U) || (memcmp(response_buffer, "OKsetname", 9U) != 0))
+    {
+        return BluetoothError::BLE_ERROR_FAILED;
     }
 
     // Set device PIN CODE
@@ -413,6 +422,12 @@ static BluetoothError hc_06_apply_config(const char* ble_name, const char* ble_p
     {
         // TBD
         return error;
+    }
+
+    // Same: "OKsetPIN" expected.
+    if((res_buf_length < 8U) || (memcmp(response_buffer, "OKsetPIN", 8U) != 0))
+    {
+        return BluetoothError::BLE_ERROR_FAILED;
     }
 
     // Serial.println("[BT] HC-06 configured");
@@ -436,7 +451,7 @@ static BluetoothError hc_06_set_baud(BluetoothSppBaudRates uart_baud)
     const uint8_t RES_BUF_SIZE = 64U;
     char response_buffer[RES_BUF_SIZE] = {0};
     uint8_t res_buf_length = RES_BUF_SIZE;
-    uint8_t total_bytes = 0;
+    uint16_t total_bytes = 0U;
 
     // AT+BAUD + <baudrate code (1-C)>
     cmd_length = snprintf(cmd, CMD_SIZE, "AT+BAUD%X", uart_baud); // no +1 -> no null character sent.
@@ -513,22 +528,25 @@ static BluetoothError hc_06_configure_found(BluetoothSppBaudRates uart_baud,
  * restarted since the last configuration. The module persists its configuration (name, pin
  * code, baud rate) across reboots, and the driver persists on the Pico side the last baud
  * rate the module answered AT at (see ble_persist_load/save — the HC-06 has no query
- * command to re-discover its baud rate). The flow probes, in order:
+ * command to re-discover its baud rate). The flow first reads the STATE pad when wired:
+ * a connected module is already paired — bypass the whole AT flow (probing it would only
+ * forward "AT" noise to the BT peer's terminal). Otherwise it probes, in order:
  *  1. the target baud rate — module already configured by us (or a fresh module whose
  *     factory baud happens to be the target): re-apply name/pin (idempotent), done.
  *  2. the persisted baud rate — last baud rate the module was known to talk at.
  *  3. the default/factory baud rate — fresh or externally reset module.
- *  4. every supported baud rate (full scan) — module reconfigured by a third party.
- *     Skipped when the STATE pad confirms a connection: a paired module stays silent at
- *     every baud rate, the scan would only burn ~10 seconds of boot time.
+ *  4. every supported baud rate (full scan) — module possibly reconfigured by a third party.
+ *     Skipped when the STATE pad confirms a connection, or when a baud rate was already
+ *     persisted: a paired module stays silent at every baud rate, and a module we configured
+ *     ourselves answers at the persisted/target baud — the scan would only burn ~10 s of
+ *     boot time. (Recovery from a third-party reconfiguration then needs a module reset.)
  * If nothing answers, the module is most likely already paired: it then ignores AT commands
  * and runs at its configured baud rate — the persisted one when known, the target otherwise
- * — so we stay in data mode there. When the STATE pad is populated and wired (some HC-06
- * boards carry it as an unpopulated pad, ventilating the very same signal as the status
- * LED: blinking = waiting for a connection, steady = connected), this last case is
- * disambiguated by a hardware read: a connected module is confirmed paired (stay in data
- * mode), a silent unconnected one is a genuinely unreachable module (faulty wiring, absent
- * module).
+ * — so we stay in data mode there and return OK. (With a *trusted* STATE pad, "silent AND
+ * not connected" could be reported as FAILED — a genuinely unreachable module — but the pad
+ * is hand-soldered on this prototype and easy to miswire, so the fallback stays permissive:
+ * the driver remains READY and logs flow as soon as a client connects. The boot log reports
+ * the raw STATE level, see setup() in main.cpp.)
  *
  * @param[in] init_baud : UART baud rate used for configuration (usually 9600)
  * @param[in] uart_baud : UART baud rate used for normal communication (Bluetooth RX/TX)
@@ -559,7 +577,9 @@ static BluetoothError init_hc_06(BluetoothSppBaudRates init_baud,
     // Pin setup (application-provided wiring, see the BluetoothSppDevice configuration).
     if(state_pin >= 0)
     {
-        pinMode(state_pin, INPUT);
+        // INPUT_PULLDOWN: if the module's STATE pad is not actually wired (stock HC-06), the pin
+        // reads LOW ("unconnected") instead of floating.
+        pinMode(state_pin, INPUT_PULLDOWN);
     }
 
     delay(BLE_HC_OX_BOOT_TIME_MS); // let the module(s) boot (only meaningful after an actual power cycle)
@@ -579,6 +599,17 @@ static BluetoothError init_hc_06(BluetoothSppBaudRates init_baud,
         {
             persisted_baud = (BluetoothSppBaudRates)persisted_code;
         }
+    }
+
+    // ##################################################
+    // 0) STATE pad FIRST: a connected (paired) module forwards UART bytes to its BT peer and
+    //    ignores AT commands — probing it would only push "AT" noise onto the peer's terminal.
+    //    Bypass the whole AT flow when the pad reads connected.
+    // ##################################################
+    if((state_pin >= 0) && (BLE_CONNECTED == hc_0x_probe_state_pin(state_pin)))
+    {
+        Serial1.begin(has_persisted ? persisted_baud_rate : uart_baud_rate);
+        return BluetoothError::BLE_ERROR_OK; // already paired: stay in data mode, nothing to configure
     }
 
     // ##################################################
@@ -621,12 +652,13 @@ static BluetoothError init_hc_06(BluetoothSppBaudRates init_baud,
 
     // ##################################################
     // 4) Full baud rate scan (module possibly reconfigured by a third party).
-    //    Skipped when the STATE pad confirms a connection: a paired module stays
-    //    silent at every baud rate, the scan would only waste boot time.
+    //    Skipped when the STATE pad confirms a connection (paired module is silent at every
+    //    baud) or when a baud rate was already persisted (module configured by us answers at
+    //    the persisted/target baud): the scan would only waste ~10 s of boot time.
     // ##################################################
     bool state_connected = (state_pin >= 0) && (BLE_CONNECTED == hc_0x_probe_state_pin(state_pin));
 
-    if(false == state_connected)
+    if((false == state_connected) && (false == has_persisted))
     {
         for(uint8_t i = 0U; i < (sizeof(HC_06_BAUDS_LUT) / sizeof(HC_06_BAUDS_LUT[0])); i++)
         {
@@ -659,22 +691,12 @@ static BluetoothError init_hc_06(BluetoothSppBaudRates init_baud,
     Serial1.end();
     Serial1.begin(has_persisted ? persisted_baud_rate : uart_baud_rate);
 
-    if(state_pin >= 0)
-    {
-        // The STATE pad is populated and wired: the ambiguity disappears.
-        if(BLE_CONNECTED == hc_0x_probe_state_pin(state_pin))
-        {
-            // Confirmed: the module is paired and connected, data mode.
-            return BluetoothError::BLE_ERROR_OK;
-        }
-
-        // Silent AND not connected: the module is genuinely unreachable
-        // (faulty wiring, absent module, ...).
-        return BluetoothError::BLE_ERROR_FAILED;
-    }
-
-    // STATE pad not populated/wired: keep the historical assumption — the device *is*
-    // already paired, no way to tell for sure.
+    // Nobody answered at any probed baud rate: the module is most likely already paired and
+    // simply not answering AT (a paired HC-06 forwards/discards them). Stay in data mode at
+    // the persisted baud when known, the target otherwise — permissive fallback: the driver
+    // stays READY and logs flow as soon as a BT client connects. (A trusted STATE pad reading
+    // LOW here would mean a genuinely unreachable module; on this prototype the hand-soldered
+    // pad is not trusted enough to brick the driver over it — the raw level is logged at boot.)
     return BluetoothError::BLE_ERROR_OK;
 }
 
@@ -803,7 +825,7 @@ static BluetoothError hc_05_apply_config(const char* ble_name, const char* ble_p
     const uint8_t RES_BUF_SIZE = 64U;
     char response_buffer[RES_BUF_SIZE] = {0};
     uint8_t res_buf_length = RES_BUF_SIZE;
-    uint8_t total_bytes = 0;
+    uint16_t total_bytes = 0U;
 
     // Query the current device name (supported by the HC-05, unlike the HC-06).
     // AT+NAME? answers +NAME:"<name>"\r\nOK\r\n
@@ -946,7 +968,9 @@ static BluetoothError init_hc_05(BluetoothSppBaudRates config_baud,
     }
     if(state_pin >= 0)
     {
-        pinMode(state_pin, INPUT);
+        // INPUT_PULLUP: if the module's STATE pad is not actually wired (stock HC-06), the pin
+        // reads HIGH ("connected") instead of floating — i.e. the safe assume-paired fallback.
+        pinMode(state_pin, INPUT_PULLUP);
     }
 
     delay(BLE_HC_OX_BOOT_TIME_MS); // let the module(s) boot (only meaningful after an actual power cycle)
@@ -1081,7 +1105,7 @@ BluetoothError BluetoothSppDevice::get_connection_state(BluetoothConnectionState
         return BluetoothError::BLE_ERROR_ARG;
     }
 
-    if(spp_status.status != BluetoothStatus::BLE_STATUS_READY)
+    if(spp_status.status == BluetoothStatus::BLE_STATUS_NOT_INITIALIZED)
     {
         return BluetoothError::BLE_ERROR_NOT_INITIALIZED;
     }
@@ -1149,14 +1173,16 @@ BluetoothError BluetoothSppDevice::send(const char* message, const uint16_t leng
     if(tx_free >= (int)length)
     {
         uint16_t sent_bytes = (uint16_t)Serial1.write(spp_status.tx.buffer, length);
+        // Advance by what was actually accepted: on a partial write the transfer stays
+        // armed and update() pumps the rest — without this, already-sent bytes would
+        // be sent again.
+        spp_status.tx.cursor = sent_bytes;
         if(sent_bytes == length)
         {
             // Transfer handed over to the hardware: the driver is free for the next one.
             spp_status.tx.capacity = 0U;
             spp_status.tx.cursor = 0U;
         }
-        // Partial accept (should not happen given the guard above): keep the transfer
-        // armed, update() will pump the rest.
     }
     // else: transfer armed, update() will send it chunk by chunk as the core buffer drains.
 

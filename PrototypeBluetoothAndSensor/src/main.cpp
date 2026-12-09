@@ -27,11 +27,11 @@ static const int8_t TEMP_PROBE_2_CS_PIN   = 17;  // GP17, physical pin 22 -> MAX
 static const int8_t PIN_MAX_MISO = 4;  // GP4, physical pin 6  -> MAX6675 SO  (SPI0 RX)
 static const int8_t PIN_MAX_MOSI = 19; // GP19, unused (MAX6675 has no data input)
 
-// Bluetooth SPP devices configuration (HC-05 wiring).
-// Pure application-side knowledge: forwarded to the BluetoothSppDevice configuration
-// (key_en_pin / state_pin) when an HC-05 is used.
-static const int8_t HC_O5_KEY_EN_PIN = 6;     // GP6, physical pin 9  -> HC-05 KEY/EN (HIGH = AT mode)
-static const int8_t HC_O5_BL_STATE_PIN = 7;   // GP7, physical pin 10 -> HC-05 STATE (HIGH = client connected)
+// Bluetooth SPP control-pad wiring — HC-05 ONLY. A stock HC-06 ships with a 4-pin header
+// (VCC/GND/TXD/RXD): its EN/KEY and STATE pads are not wired on the module, so in HC-06 mode
+// these pins are NOT forwarded to the driver (it probes in pure software instead).
+static const int8_t HC_O5_KEY_EN_PIN = 7;     // GP7, physical pin 10 -> HC-05 KEY/EN (HIGH = AT mode)
+static const int8_t HC_O5_BL_STATE_PIN = 6;   // GP6, physical pin 9  -> HC-05 STATE (HIGH = client connected)
 
 static const int8_t STATUS_LED = 25; // GP25 -> onboard LED (power-on indicator)
 static const int8_t POWER_ON_LED = 14; // GP14, physical pin 19
@@ -76,7 +76,7 @@ arduino::MbedSPI spi_bus(PIN_MAX_MISO, PIN_MAX_MOSI, PIN_MAX_SCK);
 
 static void log_usb(String message)
 {
-    Serial.print(message);
+    Serial.println(message); // one record per line on the USB console
 }
 
 static void init_usb_serial_logging()
@@ -94,11 +94,13 @@ static void init_usb_serial_logging()
 // ---------------------------------------------------------------------------
 static void log_both(const String& line, BluetoothSppDevice& ble_device)
 {
-    log_usb(line); // USB CDC (Serial monitor)
+    log_usb(line); // USB CDC (Serial monitor), line-terminated by log_usb
 
+    // Same line discipline on the Bluetooth channel: one record per line.
+    String bt_line = line + "\n";
     // Note: send() owns the status policy (it accepts READY and NEW_DATA_AVAILABLE alike);
     // checking the status here would silently skip logs whenever incoming data is pending.
-    BluetoothError ble_error = ble_device.send(line.c_str(), line.length());
+    BluetoothError ble_error = ble_device.send(bt_line.c_str(), bt_line.length());
     if(ble_error != BluetoothError::BLE_ERROR_OK)
     {
         // Not sure I can do something here ...
@@ -115,16 +117,17 @@ static void log_both(const String& line, BluetoothSppDevice& ble_device)
 * @brief Reads temperature from the MAX6675 thermocouple-to-digital converter via SPI.
 *
 * @param chip_select_pin selected chip select pin for the MAX6675 (active low)
-* @return uint16_t raw decoded value (0x0000 or 0xFFFF if device is not connected )
+* @return uint16_t raw decoded value (0xFFFF when no device answers on the bus: with the MISO
+* pull-up a floating line reads all-ones — see get_temp_sensor_status() for the classification)
 * Note: if the targeted thermocouple is not connected, the pico SPI controller will send the clock signal and "simply" read the MISO register values.
-* If no chips are talking on the spi bus, the MISO line should be a floating input and the SPI controller may read 0xFFFF (all bits high) as the raw value.
 *
 * MAX6675 encodes its data like so:
 * D15: always 0 (dummy bit)
-* D14..D3: 12-bit signed temperature in 0.25°C increments (two's complement)
+* D14..D3: 12-bit UNSIGNED temperature in 0.25°C increments (0 to +1023.75°C — the two's complement
+*         signed encoding is the MAX31855, not the MAX6675)
 * D2: thermocouple open (1 = open, 0 = connected)
 * D1: low to provide a device ID (always 0)
-* D0: three-state pin (high impedance, should be ignored - but would probably read 0 as the previous bit was 0)
+* D0: three-state pin (ignored by the presence detection, which uses D15/D1)
 */
 uint16_t read_temperature_hex(uint8_t chip_select_pin)
 {
@@ -136,28 +139,19 @@ uint16_t read_temperature_hex(uint8_t chip_select_pin)
     digitalWrite(chip_select_pin, HIGH);
     spi_bus.endTransaction();
 
-    // Check if device is connected by verifying the dummy bit and device ID bit. If either is incorrect, we assume the device is not connected and return 0x0000.
+    // Presence check on the dummy bit (D15) and the device ID bit (D1): a present MAX6675
+    // drives both LOW. If either is wrong, return 0xFFFF so get_temp_sensor_status()
+    // classifies the frame as SENSOR_DISCONNECTED (a clean 0x0000 is a legitimate 0.00°C
+    // reading and must NOT be used as the "absent" marker).
     uint8_t d15 = (raw_data >> 15) & 0x01; // dummy bit, should be 0
     uint8_t d1 = (raw_data >> 1) & 0x01;  // device ID, should be 0
     if(d15 != 0 || d1 != 0)
     {
         // Probably not wired, we might be missing one device at the end of the line
-        raw_data = 0x0000; // return a known value to indicate the device is not connected
+        raw_data = 0xFFFF; // known value: D15/D1 set => detected as sensor disconnected
     }
 
     return raw_data;
-}
-
-float read_temperature_celsius(uint16_t temp_raw_data)
-{
-    int16_t t12 = (int16_t)(temp_raw_data >> 3);        // D14..D3, 12-bit two's complement
-    if (t12 & 0x0800)
-    {
-        t12 |= (int16_t)0xF000;  // sign extension
-    }
-
-    float celsius_temp = t12 * 0.25f;
-    return celsius_temp;
 }
 
 /**
@@ -171,20 +165,17 @@ typedef enum
 } TemperatureSensorStatus;
 
 /**
-* @brief Checks in the raw data of the MAX6675 if the thermocouple is connected or not.
+* @brief Classifies a raw MAX6675 frame: sensor present or not, thermocouple open or not.
 *
 * @param raw_temp_data input raw data from the MAX6675 (16-bit)
-* @return true if the thermocouple is connected, false if it is open (not connected)
+* @return TSENSOR_STATUS_ALIVE, TSENSOR_STATUS_PROBE_DISCONNECTED or TSENSOR_STATUS_SENSOR_DISCONNECTED
 */
 TemperatureSensorStatus get_temp_sensor_status(uint16_t raw_temp_data)
 {
-
-    // bit 1 -> should be 0
-    // bit 0 -> high impedance, should read 1 if MISO pullup is not too strong
-    bool unconnected_sensor = (raw_temp_data & 0b11) != 0;
-
-    // Detect conditions where sensors are not connected
-    if(unconnected_sensor)
+    // Presence detection uses D15 (dummy bit) and D1 (device ID): a present MAX6675 actively
+    // drives both LOW, while with the MISO pull-up they float HIGH when no chip answers on
+    // the bus. D0 is a three-state bit and must NOT be used for presence detection.
+    if((raw_temp_data & 0x8002U) != 0U)
     {
         return TemperatureSensorStatus::TSENSOR_STATUS_SENSOR_DISCONNECTED;
     }
@@ -214,8 +205,20 @@ static BluetoothSppDevice bt_spp; // HC-06 wired on Serial1
 */
 static void init_bluetooth()
 {
+    // In case this is wired, enable the module now.
+    digitalWrite(HC_O5_KEY_EN_PIN, HIGH);
+
     bt_spp.device_kind = BleDeviceKind::BLE_SPP_HC_06;
     bt_spp.uart_config.baud_rate = BT_BAUD;
+
+    // HC-06: EN/KEY and STATE pads are not wired on the module -> key_en_pin/state_pin stay
+    // at their default -1 ("not wired"): the driver probes in pure software and assumes paired
+    // when the module stays silent. The pads above are only forwarded for an HC-05.
+    if(bt_spp.device_kind == BleDeviceKind::BLE_SPP_HC_05)
+    {
+        bt_spp.key_en_pin = HC_O5_KEY_EN_PIN;  // KEY/EN drives the HC-05 AT mode
+        bt_spp.state_pin = HC_O5_BL_STATE_PIN; // STATE: live connection level
+    }
     snprintf(bt_spp.host_name, sizeof(bt_spp.host_name), "%s", BT_NAME);
     snprintf(bt_spp.pin_code, sizeof(bt_spp.pin_code), "%s", BT_PIN);
 
@@ -237,8 +240,16 @@ void setup() {
     pinMode(POWER_ON_LED, OUTPUT);
     pinMode(STATUS_LED, OUTPUT);
 
-    // PullUp here is used to get a floating "1" on the last transmit bit of the MAX6675 probes.
-    // This is used to detect unconnected probes (otherwise we cannot detect a non-connected sensor from a clean 0x0000 value)
+    // Configure HC pins as well.
+    pinMode(HC_O5_BL_STATE_PIN, INPUT_PULLDOWN);
+    pinMode(HC_O5_KEY_EN_PIN, OUTPUT);
+
+    // Disable bluetooth module at startup
+    digitalWrite(HC_O5_KEY_EN_PIN, LOW);
+
+    // Pull-up on MISO: with no MAX6675 driving the bus the line floats high (all bits read 1),
+    // so D15/D1 read 1 and get_temp_sensor_status() flags the sensor as disconnected — a clean
+    // 0x0000 would be indistinguishable from a genuine 0.00°C reading.
     pinMode(PIN_MAX_MISO, INPUT_PULLUP);
     digitalWrite(POWER_ON_LED, HIGH);
     digitalWrite(STATUS_LED, LOW);
@@ -257,6 +268,7 @@ void setup() {
     // the module only answers while unpaired, otherwise we stay in data mode.
     init_bluetooth();
 
+    log_both("[BOOT] HC-06: EN/STATE pads not wired on module, software probing", bt_spp);
     log_both("[BOOT] Pico thermocouple + HC-06 logger ready", bt_spp);
 }
 
@@ -376,11 +388,29 @@ void loop()
         {
             log_sensor_status(temp_sensor_1_payload, 1);
         }
+        else
+        {
+            // Log temperature, for debugging purposes
+            char msg[MAX_LOG_LENGTH] = {0};
+            uint16_t whole_part = ring_sample.probe_1.corrected / 10U;
+            uint16_t tenth_part = ring_sample.probe_1.corrected % 10U;
+            snprintf(msg, MAX_LOG_LENGTH, "[LOG] TEMP%d: %d.%d°C", 1, whole_part, tenth_part);
+            log_both(msg, bt_spp);
+        }
 
         read_ok = read_temperature_sample_from_sensor(temp_sensor_2_payload, ring_sample.probe_2, sliding_window_probe_2);
         if(false == read_ok)
         {
             log_sensor_status(temp_sensor_2_payload, 2);
+        }
+        else
+        {
+            // Log temperature, for debugging purposes
+            char msg[MAX_LOG_LENGTH] = {0};
+            uint16_t whole_part = ring_sample.probe_1.corrected / 10U;
+            uint16_t tenth_part = ring_sample.probe_1.corrected % 10U;
+            snprintf(msg, MAX_LOG_LENGTH, "[LOG] TEMP%d: %d.%d°C", 2, whole_part, tenth_part);
+            log_both(msg, bt_spp);
         }
 
         ring_sample.index = ring_buffer_index; // increment the local sample index (wraps around at 65535)

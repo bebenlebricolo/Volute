@@ -172,8 +172,10 @@ struct BluetoothSppDevice
      * KEY/EN: driven HIGH by the driver to enter the HC-05 AT mode (fixed 38400 bauds on
      * factory firmware), LOW to go back to the data mode. The HC-06 has no use for it.
      * STATE: input, HIGH = a Bluetooth client is currently connected. HC-05 boards break it
-     * out by default; some HC-06 boards carry it as an unpopulated pad (same signal as the
-     * status LED: blinking = waiting for a connection, steady = connected). */
+     * out by default; a stock HC-06 exposes only a 4-pin header (VCC/GND/TXD/RXD) — STATE is a
+     * bare pad on the PCB, not soldered by default (same signal as the status LED: blinking =
+     * waiting for a connection, steady = connected). If that pad is not wired, leave state_pin
+     * at -1: the Pico pin would otherwise float and read garbage. */
     int8_t key_en_pin = -1;
     int8_t state_pin = -1;
 
