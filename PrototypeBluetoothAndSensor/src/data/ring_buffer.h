@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <string.h>
 
-#include "data.h"
+#include "temperature_sample.h"
 
 /**
  * @brief used to drive the range querying mechanism, where we can choose to read N samples from the oldest value,

@@ -1,17 +1,31 @@
-#ifndef DATA_HEADER
-#define DATA_HEADER
+#ifndef TEMPERATURE_SAMPLE_HEADER
+#define TEMPERATURE_SAMPLE_HEADER
+
+#ifdef __cplusplus
+extern "C" {
+#endif
 
 #include <stdint.h>
+#include <stdbool.h>
+
+#define TEMP_SAMPLE_INVALID_BIT (1 << 15)
+
+// Data mask AFTER the data right shifting
+#define TEMP_SAMPLE_MAX6675_DATA_MASK (0x0FFF)
 
 /**
  * @brief Temperature sample structure,
  *  holds both the corrected and uncorrected temperature readings for a single probe.
  */
-struct TemperatureSample
+typedef struct
 {
   /**
    * @brief Corrected temperature in its final unit (Celsius/Fahrenheit) after calibration
    * correction and smoothing (if enabled)
+   * Temperature data is split like this (unfiltered data)
+   *    MSB = probe is connected/unconnected
+   *    bits 11 - 0 : 12 bits raw data (uses the format UQ10.2 : unsigned fixed point arithmetic where the last 2 bits are negative powers of 2)
+   *    => So we have even more room to store in some other data (bits 14, 13, 12 are left unused for now.)
    *
    * @note the MAX6675 chip reads from 0°C to 1024°C,
    *  (0°C being the 12-bit 0x0000 ; 1024/1023.75°C when all 12 bits are set to 1)
@@ -20,8 +34,18 @@ struct TemperatureSample
    * but this is not enough to pack both corrected and raw measurements together neatly in a 16 bit word..
    */
   uint16_t corrected;
-  uint16_t unfiltered; // Raw data - no smoothing or calibration applied
-};
+  uint16_t unfiltered; // Raw data + encoding ((MSB) valid probe -
+} TemperatureSample;
+
+/**
+ * @brief Checks whether a temperature sample is valid or not.
+ * This is a short helper that checks the sample's unfiltered MSB.
+ * This is encoded within the unfiltered sample (which is using a mixed encoding anyways.)
+ *
+ * @return true : sample is valid and can be used
+ * @return false : sample is invalid and should not be used.
+ */
+bool temperature_sample_is_valid(const TemperatureSample * const sample);
 
 /**
  * @brief Ring buffer sample structure, holds a single sample of temperature readings
@@ -33,7 +57,7 @@ struct TemperatureSample
  * roughly 65% of the available RAM (264kB).
  * The remaining 35% can be used for other data structures and program code.
  */
-struct RingBufferSample
+typedef struct
 {
   /**
    * @brief Ranges from 0 to 65535 (16-bit unsigned integer), wraps around when the buffer is full.
@@ -50,7 +74,10 @@ struct RingBufferSample
   uint16_t timestamp;
   TemperatureSample probe_1; // Corrected and uncorrected temperature readings for probe 1
   TemperatureSample probe_2; // Corrected and uncorrected temperature readings for probe 2
-};
+} RingBufferSample;
 
+#ifdef __cplusplus
+}
+#endif
 
-#endif // DATA_HEADER
+#endif // TEMPERATURE_SAMPLE_HEADER

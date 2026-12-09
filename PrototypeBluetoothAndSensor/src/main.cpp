@@ -2,12 +2,18 @@
 #include <SPI.h>
 #include <stdio.h>
 
-#include "data.h"
+#include "data/temperature_sample.h"
 #include "data/ring_buffer.h"
 #include "filters/sliding_window.h"
 #include "config.h"
 #include "commands/commands.h"
 #include "bluetooth/bluetooth.h"
+
+
+#define MAX6675_MAX_CONVERSION_DELAY_MS (220U)
+
+// Regular log sizes, used for USB logging and general monitoring
+#define MAX_LOG_LENGTH (64U)
 
 // ---------------------------------------------------------------------------
 // Pinout
@@ -155,17 +161,43 @@ float read_temperature_celsius(uint16_t temp_raw_data)
 }
 
 /**
+ * @brief This is used to detect connection issues or missing sensors.
+ */
+typedef enum
+{
+    TSENSOR_STATUS_ALIVE,               // All good and responding well
+    TSENSOR_STATUS_PROBE_DISCONNECTED,  // Thermocouple probe is not connected
+    TSENSOR_STATUS_SENSOR_DISCONNECTED, // MAX6675 sensor is disconnected
+} TemperatureSensorStatus;
+
+/**
 * @brief Checks in the raw data of the MAX6675 if the thermocouple is connected or not.
 *
 * @param raw_temp_data input raw data from the MAX6675 (16-bit)
 * @return true if the thermocouple is connected, false if it is open (not connected)
 */
-bool temp_probe_connected(uint16_t raw_temp_data)
+TemperatureSensorStatus get_temp_sensor_status(uint16_t raw_temp_data)
 {
-    uint8_t d2 = (raw_temp_data >> 2) & 0x01;  // Thermocouple open
+
+    // bit 1 -> should be 0
+    // bit 0 -> high impedance, should read 1 if MISO pullup is not too strong
+    bool unconnected_sensor = (raw_temp_data & 0b11) != 0;
+
+    // Detect conditions where sensors are not connected
+    if(unconnected_sensor)
+    {
+        return TemperatureSensorStatus::TSENSOR_STATUS_SENSOR_DISCONNECTED;
+    }
 
     // From datasheet: "[...] it D2 is normally low and goes high when the thermocouple input is open."
-    return d2 == 0; // if D2 is 0, the thermocouple is connected; if D2 is 1, the thermocouple is open
+    uint8_t d2 = (raw_temp_data >> 2) & 0x01;  // Thermocouple open
+    if(d2 == 0)
+    {
+        // if D2 is 0, the thermocouple is connected; if D2 is 1, the thermocouple is open
+        return TemperatureSensorStatus::TSENSOR_STATUS_ALIVE;
+    }
+
+    return TemperatureSensorStatus::TSENSOR_STATUS_PROBE_DISCONNECTED;
 }
 
 // ---------------------------------------------------------------------------
@@ -204,6 +236,10 @@ void setup() {
     pinMode(PIN_BUTTON, INPUT); // external pull-up + RC debounce, no internal pull-up needed
     pinMode(POWER_ON_LED, OUTPUT);
     pinMode(STATUS_LED, OUTPUT);
+
+    // PullUp here is used to get a floating "1" on the last transmit bit of the MAX6675 probes.
+    // This is used to detect unconnected probes (otherwise we cannot detect a non-connected sensor from a clean 0x0000 value)
+    pinMode(PIN_MAX_MISO, INPUT_PULLUP);
     digitalWrite(POWER_ON_LED, HIGH);
     digitalWrite(STATUS_LED, LOW);
 
@@ -224,6 +260,66 @@ void setup() {
     log_both("[BOOT] Pico thermocouple + HC-06 logger ready", bt_spp);
 }
 
+uint16_t temp_sample_read_raw_data(uint16_t temp_probe_full_payload)
+{
+    // Extract the whole data part
+    uint16_t raw_data = (int16_t)((temp_probe_full_payload)  >> 3) & TEMP_SAMPLE_MAX6675_DATA_MASK;
+    return raw_data;
+}
+
+bool read_temperature_sample_from_sensor(uint16_t sensor_payload, TemperatureSample& sample, SlidingWindow& window)
+{
+    bool read_successful = true;
+    if( TemperatureSensorStatus::TSENSOR_STATUS_ALIVE == get_temp_sensor_status(sensor_payload))
+    {
+        uint16_t raw_data = temp_sample_read_raw_data(sensor_payload);
+        // Uses only 12 bits, the MSB is 0 and will indicate a valid record.
+        sample.unfiltered = raw_data;
+
+        // Data is formatted to 1/10 degree resolution : 2^12 max (4096 * 25 = 102 400  ( > 2^16 and < 2^32 )
+        uint16_t tenth_degree_data = (uint32_t)((raw_data * 25U) / 10U);
+
+        // Smoothing enabled ?
+        if(config_get()->smoothing_enabled)
+        {
+            sample.corrected = window.smooth(tenth_degree_data);
+        }
+        else
+        {
+            sample.corrected = tenth_degree_data;
+        }
+    }
+    else
+    {
+        // Sample is invalid and should not be interpreted.
+        sample.corrected = 0;
+        sample.unfiltered = TEMP_SAMPLE_INVALID_BIT;
+        read_successful = false;
+    }
+
+    return read_successful;
+}
+
+void log_sensor_status(uint16_t sensor_payload, uint8_t index)
+{
+    char msg[MAX_LOG_LENGTH] = {0};
+    TemperatureSensorStatus status = get_temp_sensor_status(sensor_payload);
+    switch(status)
+    {
+        case TemperatureSensorStatus::TSENSOR_STATUS_PROBE_DISCONNECTED:
+            snprintf(msg, MAX_LOG_LENGTH, "[LOG] TEMP%d: probe is disconnected", index);
+            log_usb(msg);
+            break;
+        case TemperatureSensorStatus::TSENSOR_STATUS_SENSOR_DISCONNECTED:
+            snprintf(msg, MAX_LOG_LENGTH, "[LOG] TEMP%d: cannot reach sensor board", index);
+            log_usb(msg);
+            break;
+
+        default:
+            break;
+    }
+}
+
 void loop()
 {
     // --- temperature sampling at 4 Hz (max rate of the MAX6675) ---
@@ -231,18 +327,11 @@ void loop()
     uint32_t now = millis();
 
     // Will hold raw 16-bit frames from the MAX6675.
-    static uint16_t temp_1_raw = 0;
-    static uint16_t temp_2_raw = 0;
-
-    static float temp_1_celsius = 0.0f;
-    static float temp_2_celsius = 0.0f;
+    static uint16_t temp_sensor_1_payload = 0;
+    static uint16_t temp_sensor_2_payload = 0;
 
     // Wired as a low-side switch with a pull-up and a RC debouncing network.
     static bool last_button_state = HIGH;
-
-    // Smoothed out values for the two probes (stored as integer: Celsius * 100)
-    uint16_t probe_1_smoothed = 0;
-    uint16_t probe_2_smoothed = 0;
 
     BluetoothError bt_error = bt_spp.update();
     (void) bt_error;
@@ -270,57 +359,32 @@ void loop()
         }
     }
 
+    // Time to read temperature sensors
     if (now - lastRead >= READ_INTERVAL_MS)
     {
         lastRead = now;
 
-        // 2 synchronous reads, not the most efficient...
-        temp_1_raw = read_temperature_hex(TEMP_PROBE_1_CS_PIN);
-        temp_2_raw = read_temperature_hex(TEMP_PROBE_2_CS_PIN);
-
-        if(temp_1_raw != 0x0000 && !temp_probe_connected(temp_1_raw))
-        {
-            log_both(String("TEMP1,") + String(now / 1000.0, 2) + ",PROBE_1_NOT_CONNECTED", bt_spp);
-        }
-        else
-        {
-            // Note: this will log a clean 0 if the MAX6675 is not connected at all (no one on the SPI bus) (raw=0x0000)
-            temp_1_celsius = read_temperature_celsius(temp_1_raw);
-            probe_1_smoothed = sliding_window_probe_1.smooth((uint16_t)(temp_1_celsius * 100)); // store as integer (Celsius * 100)
-            char buffer[64];
-            sprintf(buffer, "TEMP1,%lu,%.2f", now / 1000, probe_1_smoothed / 100.0);
-            log_both(buffer, bt_spp);
-        }
-
-        if(temp_2_raw != 0x0000 && !temp_probe_connected(temp_2_raw))
-        {
-            log_both(String("TEMP2,") + String(now / 1000.0, 2) + ",PROBE_2_NOT_CONNECTED", bt_spp);
-        }
-        else
-        {
-            // Note: this will log a clean 0 if the MAX6675 is not connected at all (no one on the SPI bus) (raw=0x0000)
-            temp_2_celsius = read_temperature_celsius(temp_2_raw);
-            probe_2_smoothed = sliding_window_probe_2.smooth((uint16_t)(temp_2_celsius * 100)); // store as integer (Celsius * 100)
-
-            char buffer[64];
-            sprintf(buffer, "TEMP2,%lu,%.2f", now / 1000, probe_2_smoothed / 100.0);
-            log_both(buffer, bt_spp);
-        }
-
-        // Handle temperature samples for both probes and store them in the ring buffer.
-        TemperatureSample probe_1_sample;
-        probe_1_sample.corrected = probe_1_smoothed; // store the smoothed value for probe 1
-        probe_1_sample.unfiltered = (uint16_t)(temp_1_celsius * 100); // store the raw value for probe 1
-
-        TemperatureSample probe_2_sample;
-        probe_2_sample.corrected = probe_2_smoothed; // store the smoothed value for probe 2
-        probe_2_sample.unfiltered = (uint16_t)(temp_2_celsius * 100); // store the raw value for probe 2
+        // Note: the MAX6675 starts conversions as soon as the CS pin is set to HIGH with a maximum conversion time of 220 milliseconds.
+        // Hence why we cannot poll faster than 4 Hz.
+        // => Issue 2 synchronous reads to get the temperatures
+        temp_sensor_1_payload = read_temperature_hex(TEMP_PROBE_1_CS_PIN);
+        temp_sensor_2_payload = read_temperature_hex(TEMP_PROBE_2_CS_PIN);
 
         RingBufferSample ring_sample;
+        bool read_ok = read_temperature_sample_from_sensor(temp_sensor_1_payload, ring_sample.probe_1, sliding_window_probe_1);
+        if(false == read_ok)
+        {
+            log_sensor_status(temp_sensor_1_payload, 1);
+        }
+
+        read_ok = read_temperature_sample_from_sensor(temp_sensor_2_payload, ring_sample.probe_2, sliding_window_probe_2);
+        if(false == read_ok)
+        {
+            log_sensor_status(temp_sensor_2_payload, 2);
+        }
+
         ring_sample.index = ring_buffer_index; // increment the local sample index (wraps around at 65535)
         ring_sample.timestamp = (uint16_t)(now / 250); // store the timestamp in 1/4 second increments (4 Hz)
-        ring_sample.probe_1 = probe_1_sample;
-        ring_sample.probe_2 = probe_2_sample;
 
         if (ring_buffer.push(ring_sample) != RING_BUFFER_OK)
         {
