@@ -30,7 +30,7 @@ static const int8_t PIN_MAX_MOSI = 19; // GP19, unused (MAX6675 has no data inpu
 // Bluetooth SPP control-pad wiring — HC-05 ONLY. A stock HC-06 ships with a 4-pin header
 // (VCC/GND/TXD/RXD): its EN/KEY and STATE pads are not wired on the module, so in HC-06 mode
 // these pins are NOT forwarded to the driver (it probes in pure software instead).
-static const int8_t HC_O5_KEY_EN_PIN = 7;     // GP7, physical pin 10 -> HC-05 KEY/EN (HIGH = AT mode)
+static const int8_t HC_O5_EN_PIN = 7;     // GP7, physical pin 10 -> HC-05 EN, regulator enable (HIGH = module on, never LOW)
 static const int8_t HC_O5_BL_STATE_PIN = 6;   // GP6, physical pin 9  -> HC-05 STATE (HIGH = client connected)
 
 static const int8_t STATUS_LED = 25; // GP25 -> onboard LED (power-on indicator)
@@ -203,21 +203,19 @@ static BluetoothSppDevice bt_spp; // HC-06 wired on Serial1
 * AT config is attempted at every boot; the module only answers while unpaired,
 * otherwise we stay in data mode at the regular baud rate.
 */
-static void init_bluetooth()
+static bool init_bluetooth()
 {
-    // In case this is wired, enable the module now.
-    digitalWrite(HC_O5_KEY_EN_PIN, HIGH);
-
-    bt_spp.device_kind = BleDeviceKind::BLE_SPP_HC_06;
+    bt_spp.device_kind = BleDeviceKind::BLE_SPP_HC_05;
     bt_spp.uart_config.baud_rate = BT_BAUD;
 
-    // HC-06: EN/KEY and STATE pads are not wired on the module -> key_en_pin/state_pin stay
-    // at their default -1 ("not wired"): the driver probes in pure software and assumes paired
-    // when the module stays silent. The pads above are only forwarded for an HC-05.
+    // HC-06: EN and STATE pads are not wired on the module -> en_pin/state_pin stay at their
+    // default -1 ("not wired"): the driver probes in pure software and assumes paired when the
+    // module stays silent. The pads above are only forwarded for an HC-05 (EN = regulator
+    // enable: driven HIGH at init, never LOW; STATE = live connection level).
     if(bt_spp.device_kind == BleDeviceKind::BLE_SPP_HC_05)
     {
-        bt_spp.key_en_pin = HC_O5_KEY_EN_PIN;  // KEY/EN drives the HC-05 AT mode
-        bt_spp.state_pin = HC_O5_BL_STATE_PIN; // STATE: live connection level
+        bt_spp.en_pin = HC_O5_EN_PIN;
+        bt_spp.state_pin = HC_O5_BL_STATE_PIN;
     }
     snprintf(bt_spp.host_name, sizeof(bt_spp.host_name), "%s", BT_NAME);
     snprintf(bt_spp.pin_code, sizeof(bt_spp.pin_code), "%s", BT_PIN);
@@ -225,10 +223,25 @@ static void init_bluetooth()
     BluetoothError error = bt_spp.init();
     if (error != BluetoothError::BLE_ERROR_OK)
     {
-        char message[30U] = {0};
-        snprintf(message, 30U, "[BT] HC-06 init error: %d", static_cast<int>(error));
-        log_usb(message);
+        char message[MAX_LOG_LENGTH] = {0};
+        const char* error_string = nullptr;
+
+        bool convert = bluetooth_error_to_string(error, &error_string);
+        if(!convert)
+        {
+            snprintf(message, MAX_LOG_LENGTH, "[BT] unsupported error: %d", static_cast<int>(error));
+            log_usb(message);
+        }
+        else
+        {
+            snprintf(message, MAX_LOG_LENGTH, "[BT] init error: %s", error_string);
+            log_usb(message);
+        }
+
+        return false;
     }
+
+    return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -240,12 +253,8 @@ void setup() {
     pinMode(POWER_ON_LED, OUTPUT);
     pinMode(STATUS_LED, OUTPUT);
 
-    // Configure HC pins as well.
-    pinMode(HC_O5_BL_STATE_PIN, INPUT_PULLDOWN);
-    pinMode(HC_O5_KEY_EN_PIN, OUTPUT);
-
-    // Disable bluetooth module at startup
-    digitalWrite(HC_O5_KEY_EN_PIN, LOW);
+    // HC-06 control pads (EN/KEY, STATE) are not wired on the module: nothing to configure here
+    // in HC-06 mode (the HC-05 wiring constants above are only used if device_kind is HC-05).
 
     // Pull-up on MISO: with no MAX6675 driving the bus the line floats high (all bits read 1),
     // so D15/D1 read 1 and get_temp_sensor_status() flags the sensor as disconnected — a clean
@@ -266,10 +275,21 @@ void setup() {
 
     // HC-06 on Serial1 at its standard baud. AT config is attempted at every boot;
     // the module only answers while unpaired, otherwise we stay in data mode.
-    init_bluetooth();
+    bool bt_init_success = init_bluetooth();
+    if(bt_spp.device_kind == BleDeviceKind::BLE_SPP_HC_06)
+    {
+        log_both("[BOOT] HC-06: EN/STATE pads not wired on module, software probing", bt_spp);
+    }
 
-    log_both("[BOOT] HC-06: EN/STATE pads not wired on module, software probing", bt_spp);
-    log_both("[BOOT] Pico thermocouple + HC-06 logger ready", bt_spp);
+    // Bluetooth health check ?
+    if(!bt_init_success)
+    {
+        log_both("[BOOT] Pico thermocouple ready (degraded mode: bluetooth failed to boot)", bt_spp);
+    }
+    else
+    {
+        log_both("[BOOT] Pico thermocouple + Bluetooth logger ready", bt_spp);
+    }
 }
 
 uint16_t temp_sample_read_raw_data(uint16_t temp_probe_full_payload)
@@ -344,6 +364,9 @@ void loop()
 
     // Wired as a low-side switch with a pull-up and a RC debouncing network.
     static bool last_button_state = HIGH;
+    static char full_bt_received_message[128] = {0};
+    static uint8_t read_bytes = 0;
+    static bool bt_is_reading = false;
 
     BluetoothError bt_error = bt_spp.update();
     (void) bt_error;
@@ -352,11 +375,21 @@ void loop()
     // Command decoding is future work (see commands.h): for now the payload is only
     // logged. Note that read() chunks the data by dest_capacity, so a long payload is
     // reassembled by looping until the NEW_DATA_AVAILABLE flag clears.
-    if (bt_spp.get_status() == BluetoothStatus::BLE_STATUS_NEW_DATA_AVAILABLE)
+    BluetoothStatus current_bt_status = bt_spp.get_status();
+    if (current_bt_status == BluetoothStatus::BLE_STATUS_NEW_DATA_AVAILABLE)
     {
-        static char bt_rx_buffer[128];
-        uint16_t written = 0;
+        // Switch the reading mode
+        if(bt_is_reading == false)
+        {
+            Serial.println("[BT RX] new message received !");
+            bt_is_reading = true;
+        }
 
+        char bt_rx_buffer[128];
+        uint16_t written = 0;
+        bool truncated = false;
+
+        // Sink all now, but this will be used asynchronously later (recompose the full RX payload)
         while (bt_spp.get_status() == BluetoothStatus::BLE_STATUS_NEW_DATA_AVAILABLE)
         {
             BluetoothError read_error = bt_spp.read(bt_rx_buffer, sizeof(bt_rx_buffer) - 1, &written);
@@ -365,9 +398,58 @@ void loop()
                 break;
             }
 
-            bt_rx_buffer[written] = '\0'; // read() does not terminate the payload
-            Serial.print("[BT RX] ");
-            Serial.println(bt_rx_buffer);
+            if(read_bytes >= 127)
+            {
+
+                // Sink all incoming bytes.
+                truncated = true;
+                continue;
+            }
+
+            // We need to truncate the incoming buffer and stop parsing here
+            char* found_line_termination = strnstr(bt_rx_buffer, "\r\n", written);
+            if(found_line_termination != NULL)
+            {
+                // Get the length of the resulting string to be captured
+                written = found_line_termination - bt_rx_buffer;
+            }
+
+            uint8_t copy_size = written;
+            uint8_t remaining_capacity = 128U - read_bytes - 1; // leave room for the terminating \0
+            if(written > remaining_capacity)
+            {
+                copy_size = remaining_capacity;
+            }
+
+            strncpy(full_bt_received_message + read_bytes, bt_rx_buffer, copy_size);
+            read_bytes += copy_size;
+
+            // truncate the message, stop here.
+            if(read_bytes >= 128 - 1)
+            {
+                full_bt_received_message[127] = '\0';
+            }
+
+            // Stop processing - maybe there is still some data left in the RX buffer, will be caught on next loop.
+            if(found_line_termination)
+            {
+                // Reset cursors
+                bt_is_reading = false;
+                Serial.println(full_bt_received_message);
+                memset(full_bt_received_message, 0, 128U);
+                read_bytes = 0;
+                break;
+            }
+        }
+
+        // Empty everything
+        if(truncated)
+        {
+            // Reset cursors
+            bt_is_reading = false;
+            Serial.println(full_bt_received_message);
+            memset(full_bt_received_message, 0, 128U);
+            read_bytes = 0;
         }
     }
 
@@ -384,6 +466,7 @@ void loop()
 
         RingBufferSample ring_sample;
         bool read_ok = read_temperature_sample_from_sensor(temp_sensor_1_payload, ring_sample.probe_1, sliding_window_probe_1);
+        #if LOG_DATA
         if(false == read_ok)
         {
             log_sensor_status(temp_sensor_1_payload, 1);
@@ -397,8 +480,10 @@ void loop()
             snprintf(msg, MAX_LOG_LENGTH, "[LOG] TEMP%d: %d.%d°C", 1, whole_part, tenth_part);
             log_both(msg, bt_spp);
         }
+        #endif
 
         read_ok = read_temperature_sample_from_sensor(temp_sensor_2_payload, ring_sample.probe_2, sliding_window_probe_2);
+        #if LOG_DATA
         if(false == read_ok)
         {
             log_sensor_status(temp_sensor_2_payload, 2);
@@ -412,6 +497,7 @@ void loop()
             snprintf(msg, MAX_LOG_LENGTH, "[LOG] TEMP%d: %d.%d°C", 2, whole_part, tenth_part);
             log_both(msg, bt_spp);
         }
+        #endif
 
         ring_sample.index = ring_buffer_index; // increment the local sample index (wraps around at 65535)
         ring_sample.timestamp = (uint16_t)(now / 250); // store the timestamp in 1/4 second increments (4 Hz)

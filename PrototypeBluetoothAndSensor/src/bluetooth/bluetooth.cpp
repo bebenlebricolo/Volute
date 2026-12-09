@@ -10,6 +10,9 @@
 #include <string.h>
 #include <stdio.h>
 
+#define DEBUG_LOG(MSG) Serial.println(MSG)
+
+
 // DISCLAIMER/Note: this implementation lives in a mixed world between the Arduino framework and the
 // unavailability of the PICO C/C++ SDK within PlatformIO.
 // The decision here is to provide an async-oriented bluetooth header (bluetooth.h) while keeping
@@ -62,18 +65,24 @@ static BluetoothError init_hc_06(BluetoothSppBaudRates init_baud,
                                  int8_t state_pin);
 
 // ##################################################################################################
-// --- HC-05 ("\r\n" terminated commands, AT queries available, KEY/EN mode switch) ---
+// --- HC-05 ("\r\n" terminated commands, AT queries available, EN power-enable pin) ---
 // ##################################################################################################
 
 static bool hc_05_response_has_name(const char* response, uint8_t response_length, const char* name);
 static bool hc_05_response_has_uart(const char* response, uint8_t response_length, uint32_t baud_rate);
-static void hc_05_set_at_mode(int8_t key_en_pin, bool at_mode);
-static BluetoothError hc_05_apply_config(const char* ble_name, const char* ble_pin, uint32_t data_baud);
+static void hc_05_power_on(int8_t en_pin);
+static void hc_05_power_cycle(int8_t en_pin);
+static BluetoothError hc_05_apply_config(const char* ble_name, const char* ble_pin, uint32_t data_baud, bool * const config_changed);
+static BluetoothError hc_05_configure_found(BluetoothSppBaudRates data_baud,
+                                            BluetoothSppBaudRates probe_baud,
+                                            const char* ble_name,
+                                            const char* ble_pin,
+                                            int8_t en_pin);
 static BluetoothError init_hc_05(BluetoothSppBaudRates config_baud,
                                  BluetoothSppBaudRates data_baud,
                                  const char* ble_name,
                                  const char* ble_pin,
-                                 int8_t key_en_pin,
+                                 int8_t en_pin,
                                  int8_t state_pin);
 
 // ##################################################################################################
@@ -139,6 +148,51 @@ static uint32_t HC_06_BAUDS_LUT[] = {
 
 // Send one AT command and collect the answer (stops on a short silence after
 // the last received byte — the HC-06 answers e.g. "OKsetname", not a fixed suffix).
+bool bluetooth_error_to_string(BluetoothError error, const char ** string)
+{
+    bool success = true;
+
+    switch (error)
+    {
+    case BluetoothError::BLE_ERROR_OK:
+        *string = "BLE_ERROR_OK";
+        break;
+
+    case BluetoothError::BLE_ERROR_ARG:
+        *string = "BLE_ERROR_ARG";
+        break;
+
+    case BluetoothError::BLE_ERROR_INVALID_STATE:
+        *string = "BLE_ERROR_INVALID_STATE";
+        break;
+
+    case BluetoothError::BLE_ERROR_NOT_INITIALIZED:
+        *string = "BLE_ERROR_NOT_INITIALIZED";
+        break;
+
+    case BluetoothError::BLE_ERROR_FAILED:
+        *string = "BLE_ERROR_FAILED";
+        break;
+
+    case BluetoothError::BLE_ERROR_CMD_TIMEOUT:
+        *string = "BLE_ERROR_CMD_TIMEOUT";
+        break;
+
+    case BluetoothError::BLE_ERROR_OVERFLOW:
+        *string = "BLE_ERROR_OVERFLOW";
+        break;
+
+    case BluetoothError::BLE_ERROR_BUSY:
+        *string = "BLE_ERROR_BUSY";
+        break;
+
+    default:
+        success = false;
+        break;
+    }
+
+    return success;
+}
 
 
 /**
@@ -272,6 +326,10 @@ static BluetoothError hc_0x_check_ready(bool needs_termination)
         cmd_buffer_length = snprintf(cmd_buffer, CMD_SIZE, "AT");
     }
 
+    String log_msg = "Sending command: ";
+    log_msg += cmd_buffer;
+    DEBUG_LOG( log_msg );
+
     const uint8_t RESP_BUF_SIZE = 32U;
     char resp_buffer[RESP_BUF_SIZE] = {0};
 
@@ -283,6 +341,10 @@ static BluetoothError hc_0x_check_ready(bool needs_termination)
                                              resp_buffer,
                                              &resp_buf_size,
                                              &total_bytes);
+
+    log_msg = "Received: ";
+    log_msg += resp_buffer;
+    DEBUG_LOG( log_msg );
 
     // Check timeout and received data.
     // A timeout here can either indicate that the BLE device is completely unreachable
@@ -785,37 +847,65 @@ static bool hc_05_response_has_uart(const char* response, uint8_t response_lengt
 }
 
 /**
- * @brief Switches the HC-05 mode through its KEY/EN pin and waits for the module to settle.
- * @param[in] key_en_pin GPIO pin wired to the HC-05 KEY/EN pin (-1 = not wired: no-op,
- * the module stays in whatever mode it currently is)
- * @param[in] at_mode true to enter the AT mode, false to go back to the data mode
+ * @brief Powers the HC-05 module ON through its EN pin and waits for it to settle.
+ * The EN pin is the internal regulator ENABLE (silkscreen "EN", not "KEY"): HIGH = powered,
+ * LOW = powered OFF. The pin is driven HIGH here; afterwards it is only ever pulsed LOW by an
+ * explicit power cycle (hc_05_power_cycle / force_reboot) — on this module it is not an
+ * AT-mode switch (AT mode is entered externally, onboard button held at power-up, at the
+ * fixed 38400 bauds).
+ * @param[in] en_pin GPIO pin wired to the HC-05 EN pin (-1 = not wired: no-op)
  */
-static void hc_05_set_at_mode(int8_t key_en_pin, bool at_mode)
+static void hc_05_power_on(int8_t en_pin)
 {
-    if(key_en_pin < 0)
+    if(en_pin < 0)
     {
         return;
     }
 
-    digitalWrite(key_en_pin, (true == at_mode) ? HIGH : LOW);
-    delay(BLE_HC_05_KEY_SETTLE_MS);
+    pinMode(en_pin, OUTPUT);
+    digitalWrite(en_pin, HIGH); // EN high = regulator on.
+    delay(BLE_HC_05_EN_SETTLE_MS);
+}
+
+/**
+ * @brief Power-cycles the HC-05 module through its EN pin: LOW for BLE_HC_05_EN_OFF_MS
+ * (regulator off, capacitors discharged), then HIGH again + settle time. This is the ONLY
+ * place where the EN pin is driven LOW on purpose.
+ * @param[in] en_pin GPIO pin wired to the HC-05 EN pin (-1 = not wired: no-op)
+ */
+static void hc_05_power_cycle(int8_t en_pin)
+{
+    if(en_pin < 0)
+    {
+        return;
+    }
+
+    digitalWrite(en_pin, LOW); // EN low = regulator off: module powers down completely.
+    delay(BLE_HC_05_EN_OFF_MS);
+    digitalWrite(en_pin, HIGH); // EN high = regulator back on.
+    delay(BLE_HC_05_EN_SETTLE_MS);
 }
 
 /**
  * @brief Applies the name, pin code and data baud rate configuration to the HC-05 at the CURRENT
- * Serial1 baud rate (AT mode reached, KEY/EN pin held high).
+ * Serial1 baud rate (module in AT mode — entered externally via the onboard button at power-up).
  * The name and the data baud rate are queried first and only rewritten when they differ from the
  * requested values (the recovery equivalent of the HC-06 AT+BAUD flow); the pin code is re-applied
  * every time (the HC-05 has no AT+PSWD? query).
- * Note: the new data baud rate only takes effect when the module leaves the AT mode (KEY/EN low).
+ * Note: the new data baud rate only takes effect when the module leaves the AT mode (power cycle).
  *
  * @param[in] ble_name : bluetooth device endpoint name after configuration
  * @param[in] ble_pin : bluetooth classic pin code (usually 4 digits)
  * @param[in] data_baud : UART baud rate used for data transmission to the bluetooth module
+ * @param[out] config_changed : set to true when at least one AT write command was actually issued
+ * (name, pin code or data baud). Any such change is only applied by the module after a reboot:
+ * the caller must power-cycle it (EN pin) afterwards.
  * @return BluetoothError
  */
-static BluetoothError hc_05_apply_config(const char* ble_name, const char* ble_pin, uint32_t data_baud)
+static BluetoothError hc_05_apply_config(const char* ble_name, const char* ble_pin, uint32_t data_baud, bool * const config_changed)
 {
+    *config_changed = false;
+
     // 32 chars for the name + "AT+NAME=\"" + quotes + EOL
     const uint8_t CMD_SIZE = 32U + 16U;
     char cmd[CMD_SIZE] = {0};
@@ -864,6 +954,8 @@ static BluetoothError hc_05_apply_config(const char* ble_name, const char* ble_p
             // TBD
             return error;
         }
+
+        *config_changed = true;
     }
 
     // Set device PIN CODE
@@ -881,6 +973,8 @@ static BluetoothError hc_05_apply_config(const char* ble_name, const char* ble_p
         // TBD
         return error;
     }
+
+    *config_changed = true; // the HC-05 has no AT+PSWD? query: the pin is re-applied every time.
 
     // Query the current data baud rate (the recovery equivalent of the HC-06 AT+BAUD flow).
     // AT+UART? answers +UART:<baud>,<stop>,<parity>\r\nOK\r\n
@@ -913,9 +1007,72 @@ static BluetoothError hc_05_apply_config(const char* ble_name, const char* ble_p
             // TBD
             return error;
         }
+
+        *config_changed = true;
     }
 
     // Serial.println("[BT] HC-05 configured");
+    return error;
+}
+
+/**
+ * @brief HC-05 module answered "AT" at probe_baud: apply the configuration at that baud, then
+ * power-cycle the module through EN so it comes back in data mode at the configured data baud
+ * (leaving AT mode on an EN-type HC-05, and applying any AT+UART change, both require a
+ * reboot). Mirrors hc_06_configure_found, plus the power cycle. Ends with Serial1 at the
+ * target data baud rate.
+ * @param[in] data_baud : target data baud rate (what the module must run at in data mode)
+ * @param[in] probe_baud : baud rate the module answered AT at
+ * @param[in] ble_name : bluetooth device endpoint name after configuration
+ * @param[in] ble_pin : bluetooth classic pin code (usually 4 digits)
+ * @param[in] en_pin : GPIO pin wired to the HC-05 EN pin (-1 = not wired: no power cycle possible)
+ * @return BluetoothError
+ */
+static BluetoothError hc_05_configure_found(BluetoothSppBaudRates data_baud,
+                                            BluetoothSppBaudRates probe_baud,
+                                            const char* ble_name,
+                                            const char* ble_pin,
+                                            int8_t en_pin)
+{
+    uint32_t data_baud_rate = 0;
+    if(false == hc_0x_baud_to_rate(data_baud, &data_baud_rate))
+    {
+        return BluetoothError::BLE_ERROR_ARG;
+    }
+
+    bool config_changed = false;
+    BluetoothError error = hc_05_apply_config(ble_name, ble_pin, data_baud_rate, &config_changed);
+    if((error != BluetoothError::BLE_ERROR_OK)
+    && (error != BluetoothError::BLE_ERROR_OVERFLOW))
+    {
+        DEBUG_LOG("[BT] Caught error while writing configuration to HC-05");
+        // The module still talks at probe_baud: remember that, not the target.
+        (void)ble_persist_save_u16((uint16_t)probe_baud);
+        return error;
+    }
+
+    if(en_pin >= 0)
+    {
+        if(config_changed)
+        {
+            DEBUG_LOG("[BT] HC-05 config changed, rebooting module to apply it");
+        }
+        else
+        {
+            DEBUG_LOG("[BT] Leaving AT mode: rebooting HC-05");
+        }
+
+        hc_05_power_cycle(en_pin);
+        delay(BLE_HC_OX_BOOT_TIME_MS); // let the module boot in data mode
+    }
+
+    // Module configured (and, when needed, moved): it now runs at the target data baud rate.
+    (void)ble_persist_save_u16((uint16_t)data_baud);
+
+    // Back to data mode at the configured data baud rate.
+    Serial1.end();
+    Serial1.begin(data_baud_rate);
+
     return error;
 }
 
@@ -925,20 +1082,28 @@ static BluetoothError hc_05_apply_config(const char* ble_name, const char* ble_p
  * HC-05 commands are "\r\n" terminated, string parameters are quoted (AT+NAME="...") and the pin code
  * command is AT+PSWD (AT+PIN is HC-06 only).
  *
- * Recovery flow: the KEY/EN pin gives the driver a full control of the module mode, and the STATE pin
- * removes the "paired or dead ?" ambiguity of the HC-06 flow:
- *  1. STATE high = a client is connected: the module is in transparent data mode at its configured
- *     baud rate and ignores AT commands (raising KEY/EN would break the connection) — stay in data
- *     mode at the target baud rate.
- *  2. KEY/EN high = deterministic AT mode at the fixed AT baud rate (38400 on factory firmware):
- *     no baud rate probing needed, a single check does it.
- *  3. No AT answer while not connected = genuinely unreachable module (faulty wiring, absent module).
+ * The EN pin is the regulator ENABLE (silkscreen "EN", NOT a KEY/AT-mode switch): driven HIGH
+ * to power the module; it is pulsed LOW only by an explicit power cycle (after a config change,
+ * or via force_reboot()). AT mode cannot be pin-selected on this module — it is entered
+ * externally (onboard button held at power-up). Since there is no KEY pin to force AT mode, the
+ * module is searched with the SAME baud scan strategy as the HC-06 flow: whatever baud it
+ * answers "AT" at (AT mode at 38400, or a data-mode baud for modules answering AT there).
+ * Flow:
+ *  1. EN high (power on), let the module boot.
+ *  2. STATE pin: client connected -> stay in data mode at the configured baud, done.
+ *  3. AT probe cascade, same order as the HC-06 flow: target baud, persisted baud, AT baud
+ *     (38400), then a full LUT scan (skipped when STATE reads connected or a baud is
+ *     persisted). When the module answers at a probe baud: apply the configuration there,
+ *     power-cycle through EN (leaving AT mode / applying the config requires a reboot),
+ *     persist the resulting baud, and come back in data mode at the target baud.
+ *  4. No AT answer anywhere: the module is paired (silent) or absent — stay in data mode at
+ *     the persisted/target baud (permissive fallback, same as the HC-06 flow).
  *
  * @param[in] config_baud : UART baud rate used for the AT configuration (default AT mode baud: 38400)
  * @param[in] data_baud   : UART baud rate used for data transmission to the bluetooth module
  * @param[in] ble_name    : bluetooth device endpoint name after configuration
  * @param[in] ble_pin     : bluetooth classic pin code (usually 4 digits)
- * @param[in] key_en_pin  : GPIO pin wired to the HC-05 KEY/EN pin (-1 = not wired, AT mode switch unavailable)
+ * @param[in] en_pin      : GPIO pin wired to the HC-05 EN (regulator enable) pin (-1 = not wired: module power not controlled)
  * @param[in] state_pin   : GPIO pin wired to the HC-05 STATE pin (-1 = not wired, connection state unknown)
  * @return BluetoothError
  *  - BLE_ERROR_OK : initialisation is successful
@@ -948,7 +1113,7 @@ static BluetoothError init_hc_05(BluetoothSppBaudRates config_baud,
                                  BluetoothSppBaudRates data_baud,
                                  const char* ble_name,
                                  const char* ble_pin,
-                                 int8_t key_en_pin,
+                                 int8_t en_pin,
                                  int8_t state_pin)
 {
     uint32_t config_baud_rate = 0;
@@ -961,62 +1126,182 @@ static BluetoothError init_hc_05(BluetoothSppBaudRates config_baud,
         return BluetoothError::BLE_ERROR_ARG;
     }
 
-    // Pin setup (application-provided wiring, see the BluetoothSppDevice configuration).
-    if(key_en_pin >= 0)
-    {
-        pinMode(key_en_pin, OUTPUT);
-    }
+    // EN pin: power the module ON (regulator enable). On this module the pin is "EN", not a
+    // KEY/AT-mode switch: it is driven HIGH here and only ever pulsed LOW by an explicit power
+    // cycle (hc_05_configure_found after a config change, force_reboot()). No power cycle here:
+    // the module already powers up on its own at every Pico reset (EN falls back to
+    // input/pull-down while the firmware is not running), and cycling it would drop an active
+    // Bluetooth connection on every reboot of the Pico.
+    hc_05_power_on(en_pin);
+
+    // PULLDOWN : this works only for HC_05 ; as HC_06 don't have a wired STATE pin.
+    // Here we need this pin to know if the device is actually paired or not ; otherwise we cannot apply the appropriate configuration (device never shows up)
     if(state_pin >= 0)
     {
-        // INPUT_PULLUP: if the module's STATE pad is not actually wired (stock HC-06), the pin
-        // reads HIGH ("connected") instead of floating — i.e. the safe assume-paired fallback.
-        pinMode(state_pin, INPUT_PULLUP);
+        pinMode(state_pin, INPUT_PULLDOWN);
     }
 
     delay(BLE_HC_OX_BOOT_TIME_MS); // let the module(s) boot (only meaningful after an actual power cycle)
 
-    // ##################################################
-    // 1) STATE pin: is a client already connected ?
-    // ##################################################
-    if(BLE_CONNECTED == hc_0x_probe_state_pin(state_pin))
+    DEBUG_LOG("[BT] STARTING HC-05 config");
+    String log_msg = "[BT] Using baudrate:";
+    log_msg += config_baud_rate;
+    DEBUG_LOG(log_msg);
+
+    // Load the last baud rate the module was configured with (Pico-side cache, see
+    // bluetooth_persistence). Defaults to the target when nothing valid is stored.
+    BluetoothSppBaudRates persisted_baud = data_baud;
+    bool has_persisted = false;
+    uint32_t persisted_baud_rate = 0;
+    uint16_t persisted_code = 0;
+    if(true == ble_persist_load_u16(&persisted_code))
     {
-        // A connected HC-05 forwards UART bytes to the peer and ignores AT commands;
-        // raising KEY/EN would break the connection. Stay in data mode at the target
-        // baud rate (we are the only one configuring this module: connected = already configured).
-        Serial1.begin(data_baud_rate);
+        // Keep the record only when its value decodes to a known baud rate kind
+        // (the semantic of the stored value belongs to this driver, not the store).
+        has_persisted = hc_0x_baud_to_rate((BluetoothSppBaudRates)persisted_code, &persisted_baud_rate);
+        if(true == has_persisted)
+        {
+            persisted_baud = (BluetoothSppBaudRates)persisted_code;
+        }
+    }
+
+    // ##################################################
+    // 1) STATE pin FIRST: a connected (paired) module forwards UART bytes to its BT peer and
+    //    ignores AT commands — probing it would only push "AT" noise onto the peer's terminal.
+    //    Bypass the whole AT flow when the pad reads connected.
+    // ##################################################
+    if((state_pin >= 0) && (BLE_CONNECTED == hc_0x_probe_state_pin(state_pin)))
+    {
+        DEBUG_LOG("[BT] HC-05 already connected, switching to log mode");
+
+        // A connected HC-05 forwards UART bytes to the peer and ignores AT commands.
+        // Stay in data mode at the configured baud (persisted when known, target otherwise).
+        Serial1.begin(has_persisted ? persisted_baud_rate : data_baud_rate);
         return BluetoothError::BLE_ERROR_OK;
     }
 
     // ##################################################
-    // 2) Enter the AT mode (KEY/EN high) and probe.
-    //    The AT mode baud rate is fixed by the module, so a single probe is enough —
-    //    no baud rate scan needed, unlike the HC-06 flow.
+    // 2) AT probe at the target data baud rate (a module that answers AT in data mode — or an
+    //    already-reconfigured one — runs there)
     // ##################################################
-    hc_05_set_at_mode(key_en_pin, true);
-
-    Serial1.begin(config_baud_rate);
+    Serial1.begin(data_baud_rate, SERIAL_8N1);
     BluetoothError error = hc_0x_check_ready(true);
-    if (error != BluetoothError::BLE_ERROR_OK)
+    if(error == BluetoothError::BLE_ERROR_OK)
     {
-        // Not connected (checked above) and no AT answer: the module is genuinely unreachable
-        // (faulty wiring, absent module, ...). Leave the AT mode and stay in data mode.
-        hc_05_set_at_mode(key_en_pin, false);
-        Serial1.end();
-        Serial1.begin(data_baud_rate);
+        DEBUG_LOG("[BT] HC-05 answered at target baud");
+        return hc_05_configure_found(data_baud, data_baud, ble_name, ble_pin, en_pin);
+    }
+
+    #if 0
+     // Checking the Version of the firmware
+    if(true == needs_termination)
+    {
+        cmd_buffer_length = snprintf(cmd_buffer, CMD_SIZE, "AT+VERSION?%s", BLE_HC_05_UART_EOL);
+    }
+    else
+    {
+        cmd_buffer_length = snprintf(cmd_buffer, CMD_SIZE, "AT");
+    }
+
+    log_msg = "Sending command: ";
+    log_msg += cmd_buffer;
+    DEBUG_LOG( log_msg );
+
+    error = hc_0x_send_at_cmd(cmd_buffer,
+                              cmd_buffer_length,
+                              BLE_UART_TX_TIMEOUT_MS,
+                              resp_buffer,
+                              &resp_buf_size,
+                              &total_bytes);
+
+    log_msg = "Received: ";
+    log_msg += resp_buffer;
+    DEBUG_LOG( log_msg );
+
+    // Check timeout and received data.
+    // A timeout here can either indicate that the BLE device is completely unreachable
+    // on the UART, or that it's already paired and won't answer AT commands until bluetooth master cuts the connection.
+    if(error != BluetoothError::BLE_ERROR_OK)
+    {
+        if(error == BluetoothError::BLE_ERROR_CMD_TIMEOUT && total_bytes == 0)
+        {
+            return BluetoothError::BLE_ERROR_CMD_TIMEOUT;
+        }
         return error;
     }
 
-    // ##################################################
-    // 3) Apply the configuration (name, pin code, data baud rate)
-    // ##################################################
-    error = hc_05_apply_config(ble_name, ble_pin, data_baud_rate);
+    #endif
 
-    // Whatever happened, leave the AT mode: the data mode runs at the configured data baud rate.
-    hc_05_set_at_mode(key_en_pin, false);
+    // ##################################################
+    // 3) AT probe at the persisted baud rate (last known working one)
+    // ##################################################
+    if(has_persisted && (persisted_baud != data_baud))
+    {
+        Serial1.end();
+        Serial1.begin(persisted_baud_rate, SERIAL_8N1);
+        error = hc_0x_check_ready(true);
+        if(error == BluetoothError::BLE_ERROR_OK)
+        {
+            DEBUG_LOG("[BT] HC-05 answered at persisted baud");
+            return hc_05_configure_found(data_baud, persisted_baud, ble_name, ble_pin, en_pin);
+        }
+    }
+
+    // ##################################################
+    // 4) AT probe at the AT-mode baud (38400 8N1): AT mode cannot be pin-selected on an
+    //    EN-type HC-05 — it is entered externally (onboard button held at power-up)
+    // ##################################################
+    if((data_baud != config_baud) && (persisted_baud != config_baud))
+    {
+        Serial1.end();
+        Serial1.begin(config_baud_rate, SERIAL_8N1);
+        error = hc_0x_check_ready(true);
+        if(error == BluetoothError::BLE_ERROR_OK)
+        {
+            DEBUG_LOG("[BT] HC-05 in AT mode at config baud");
+            return hc_05_configure_found(data_baud, config_baud, ble_name, ble_pin, en_pin);
+        }
+    }
+
+    // ##################################################
+    // 5) Full baud rate scan (module possibly reconfigured by a third party, or stuck in AT
+    //    mode at an unexpected baud). Skipped when the STATE pad confirms a connection (a
+    //    paired module is silent at every baud) or when a baud was already persisted: the scan
+    //    would only waste ~10 s of boot time. Same strategy as the HC-06 flow.
+    // ##################################################
+    bool state_connected = (state_pin >= 0) && (BLE_CONNECTED == hc_0x_probe_state_pin(state_pin));
+
+    if((false == state_connected) && (false == has_persisted))
+    {
+        for(uint8_t i = 0U; i < (sizeof(HC_06_BAUDS_LUT) / sizeof(HC_06_BAUDS_LUT[0])); i++)
+        {
+            BluetoothSppBaudRates scan_baud = (BluetoothSppBaudRates)(i + 1U);
+
+            // Baud rates already probed above: do not pay their timeouts twice.
+            if((scan_baud == data_baud) || (scan_baud == config_baud)
+            || (has_persisted && (scan_baud == persisted_baud)))
+            {
+                continue;
+            }
+
+            Serial1.end();
+            Serial1.begin(HC_06_BAUDS_LUT[i], SERIAL_8N1);
+            if(hc_0x_check_ready(true) == BluetoothError::BLE_ERROR_OK)
+            {
+                DEBUG_LOG("[BT] HC-05 answered during baud scan");
+                return hc_05_configure_found(data_baud, scan_baud, ble_name, ble_pin, en_pin);
+            }
+        }
+    }
+
+    // Nobody answered at any probed baud rate: the module is most likely already paired and
+    // silent (it forwards/discards AT bytes), or absent. Stay in data mode at the persisted baud
+    // when known, the target otherwise — permissive fallback, same as the HC-06 flow.
+    // No configuration was applied.
+    DEBUG_LOG("[BT] No AT answer at any baud: paired / absent / wrong module, no config applied");
     Serial1.end();
-    Serial1.begin(data_baud_rate);
-
-    return error;
+    Serial1.begin(has_persisted ? persisted_baud_rate : data_baud_rate);
+    return BluetoothError::BLE_ERROR_OK;
 }
 
 
@@ -1064,14 +1349,25 @@ BluetoothError BluetoothSppDevice::init()
         switch(device_kind)
         {
             case BleDeviceKind::BLE_SPP_HC_06:
-                init_status = init_hc_06(BLE_HC_06_INIT_BAUD, uart_config.baud_rate, host_name, pin_code, state_pin);
+                DEBUG_LOG("[BT] Initializing HC-06");
+                init_status = init_hc_06(BLE_HC_06_INIT_BAUD,
+                                         uart_config.baud_rate,
+                                         host_name,
+                                         pin_code,
+                                         state_pin);
                 break;
 
             case BleDeviceKind::BLE_SPP_HC_05:
-                // HC-05: AT commands are only accepted at the dedicated AT baud rate (default 38400),
-                // with the KEY/EN pin held high — driven by this driver through the configured pin.
-                init_status = init_hc_05(BLE_HC_05_INIT_BAUD, uart_config.baud_rate, host_name, pin_code,
-                                        key_en_pin, state_pin);
+                DEBUG_LOG("[BT] Initializing HC-05");
+                // HC-05: the EN pin powers the module (driven HIGH once, never LOW); AT mode is
+                // only probed at the dedicated AT baud (default 38400) in case it was entered
+                // externally (onboard button at power-up).
+                init_status = init_hc_05(BLE_HC_06_INIT_BAUD, // TMP switch back to HC-05
+                                        uart_config.baud_rate,
+                                        host_name,
+                                        pin_code,
+                                        en_pin,
+                                        state_pin);
                 break;
 
             default:
@@ -1086,6 +1382,8 @@ BluetoothError BluetoothSppDevice::init()
         if(init_status == BluetoothError::BLE_ERROR_OK
         || init_status == BluetoothError::BLE_ERROR_OVERFLOW)
         {
+            DEBUG_LOG("[BT] Bluetooth available");
+
             spp_status.status = BluetoothStatus::BLE_STATUS_READY;
 
             // Capture the core UART TX buffer capacity once (the line is empty right after
@@ -1096,6 +1394,51 @@ BluetoothError BluetoothSppDevice::init()
 
     }
     return init_status;
+}
+
+BluetoothError BluetoothSppDevice::force_reboot()
+{
+    if(spp_status.status == BluetoothStatus::BLE_STATUS_NOT_INITIALIZED)
+    {
+        return BluetoothError::BLE_ERROR_NOT_INITIALIZED;
+    }
+
+    if((device_kind != BleDeviceKind::BLE_SPP_HC_05) || (en_pin < 0))
+    {
+        // Module power is not controlled by the Pico (HC-06, or EN not wired): cannot reboot.
+        return BluetoothError::BLE_ERROR_FAILED;
+    }
+
+    DEBUG_LOG("[BT] Force reboot of HC-05 (EN power cycle)");
+
+    // The module restart invalidates anything in flight: drop armed transfers and pending RX.
+    spp_status.tx.capacity = 0U;
+    spp_status.tx.cursor = 0U;
+    spp_status.rx.capacity = 0U;
+    spp_status.rx.cursor = 0U;
+    spp_status.rx.overflowed = false;
+
+    hc_05_power_cycle(en_pin);
+
+    // Re-run the full HC-05 bring-up sequence (its hc_05_power_on() is a harmless re-HIGH on an
+    // already-on module): STATE probe, single AT probe at the config baud, data-mode fallback.
+    // If the module answers in AT mode (onboard button held at power-up), the configuration is
+    // re-applied — this is how a pending AT+UART takes effect after the reboot.
+    BluetoothError error = init_hc_05(BLE_HC_05_INIT_BAUD,
+                                       uart_config.baud_rate,
+                                       host_name,
+                                       pin_code,
+                                       en_pin,
+                                       state_pin);
+
+    if((error == BluetoothError::BLE_ERROR_OK)
+    || (error == BluetoothError::BLE_ERROR_OVERFLOW))
+    {
+        spp_status.status = BluetoothStatus::BLE_STATUS_READY;
+        spp_status.tx.core_capacity = (uint16_t)Serial1.availableForWrite();
+    }
+
+    return error;
 }
 
 BluetoothError BluetoothSppDevice::get_connection_state(BluetoothConnectionState * const connected)
