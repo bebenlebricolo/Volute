@@ -1599,11 +1599,11 @@ BluetoothError BluetoothSppDevice::send(const char* message, const uint16_t leng
         return BluetoothError::BLE_ERROR_BUSY;
     }
 
-    #ifdef LOG_DEBUG_MSG
-    char log_msg[DEBUG_LOG_BUF_SIZE*2] = {0};
-    snprintf(log_msg, DEBUG_LOG_BUF_SIZE*2, "[BT] Starting TX: %s", message);
-    DEBUG_LOG(log_msg);
-    #endif
+    // #ifdef LOG_DEBUG_MSG
+    // char log_msg[DEBUG_LOG_BUF_SIZE*2] = {0};
+    // snprintf(log_msg, DEBUG_LOG_BUF_SIZE*2, "[BT] Starting TX: %s", message);
+    // DEBUG_LOG(log_msg);
+    // #endif
 
     // Copy data to tx buffer and reset the cursor, then try to hand it over to the UART right
     // away. write() returns how many bytes the core TX buffer actually accepted; anything left

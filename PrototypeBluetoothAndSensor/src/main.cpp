@@ -524,8 +524,8 @@ void loop()
         {
             // Log temperature, for debugging purposes
             char msg[MAX_LOG_LENGTH] = {0};
-            uint16_t whole_part = ring_sample.probe_1.corrected / 10U;
-            uint16_t tenth_part = ring_sample.probe_1.corrected % 10U;
+            uint16_t whole_part = ring_sample.probe_2.corrected / 10U;
+            uint16_t tenth_part = ring_sample.probe_2.corrected % 10U;
             snprintf(msg, MAX_LOG_LENGTH, "[LOG] TEMP%d: %d.%d°C", 2, whole_part, tenth_part);
             log_both(msg, bt_spp);
         }
