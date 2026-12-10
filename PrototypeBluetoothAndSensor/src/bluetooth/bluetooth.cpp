@@ -104,7 +104,7 @@ struct SppInternalState
     BluetoothStatus status = BluetoothStatus::BLE_STATUS_NOT_INITIALIZED;
     struct
     {
-        uint16_t capacity = 0;   // Amount of data the transfer holds; 0 = no transfer armed
+        uint16_t capacity = 0;  // Amount of data the transfer holds; 0 = no transfer armed
         uint16_t cursor = 0;    // Send position: data before it was already handed over to the core TX buffer
         // Capacity of the core UART TX buffer, captured once at init (availableForWrite() on an
         // empty line). availableForWrite() == tx_core_capacity means the core buffer has fully
@@ -115,9 +115,9 @@ struct SppInternalState
 
     struct
     {
-        uint16_t capacity = 0;   // Amount of data currently held in the buffer
-        uint16_t cursor = 0;    // Read position: data before it was already handed over to the application
-        bool overflowed = false; // Some bytes were discarded because the buffer was full (see get_new_data_length)
+        uint16_t capacity = 0;      // Amount of data currently held in the buffer
+        uint16_t cursor = 0;        // Read position: data before it was already handed over to the application
+        bool overflowed = false;    // Some bytes were discarded because the buffer was full (see get_new_data_length)
         uint8_t buffer[BLE_MAX_RX_BUFFER_SIZE] = {0};
     } rx;
 } spp_status;
@@ -1583,6 +1583,12 @@ BluetoothError BluetoothSppDevice::send(const char* message, const uint16_t leng
         return BluetoothError::BLE_ERROR_BUSY;
     }
 
+    #ifdef LOG_DEBUG_MSG
+    char log_msg[DEBUG_LOG_BUF_SIZE*2] = {0};
+    snprintf(log_msg, DEBUG_LOG_BUF_SIZE*2, "[BT] Starting TX: %s", message);
+    DEBUG_LOG(log_msg);
+    #endif
+
     // Copy data to tx buffer and reset the cursor.
     memcpy(spp_status.tx.buffer, message, length);
     spp_status.tx.capacity = length;
@@ -1591,6 +1597,12 @@ BluetoothError BluetoothSppDevice::send(const char* message, const uint16_t leng
     // Fast path: the whole payload fits in the core TX buffer right now.
     // Golden rule of non-blocking TX: never hand write() more bytes than availableForWrite().
     int tx_free = Serial1.availableForWrite();
+
+    #ifdef LOG_DEBUG_MSG
+    snprintf(log_msg, DEBUG_LOG_BUF_SIZE*2, "[BT] available bytes to write: %d", tx_free);
+    DEBUG_LOG(log_msg);
+    #endif
+
     if(tx_free >= (int)length)
     {
         uint16_t sent_bytes = (uint16_t)Serial1.write(spp_status.tx.buffer, length);
@@ -1620,11 +1632,24 @@ BluetoothError BluetoothSppDevice::update(void)
     // --- TX pump: refill the core TX buffer as the hardware drains it on the wire ---
     if(spp_status.tx.capacity > 0U)
     {
+
+        // DEBUG_LOG("[BT] Sending TX bytes ...");
+
         uint16_t remaining = (uint16_t)(spp_status.tx.capacity - spp_status.tx.cursor);
         int tx_free = Serial1.availableForWrite();
 
+        #ifdef LOG_DEBUG_MSG
+        char log_msg[DEBUG_LOG_BUF_SIZE] = {0};
+        #endif
+
         if((tx_free > 0) && (remaining > 0U))
         {
+
+            #ifdef LOG_DEBUG_MSG
+            snprintf(log_msg, DEBUG_LOG_BUF_SIZE, "[BT] Chunking data: %d bytes available", tx_free);
+            DEBUG_LOG(log_msg);
+            #endif
+
             // Top up the core buffer with what fits right now.
             uint16_t chunk = ((uint16_t)tx_free < remaining) ? (uint16_t)tx_free : remaining;
             uint16_t sent_bytes = (uint16_t)Serial1.write(spp_status.tx.buffer + spp_status.tx.cursor, chunk);
@@ -1633,6 +1658,7 @@ BluetoothError BluetoothSppDevice::update(void)
             spp_status.tx.cursor += sent_bytes;
         }
 
+        // All data has been sent
         if(spp_status.tx.cursor >= spp_status.tx.capacity)
         {
             // Transfer fully handed over to the hardware: the driver is free for the next one.
