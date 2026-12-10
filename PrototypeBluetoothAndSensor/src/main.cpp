@@ -466,16 +466,85 @@ static void handle_bluetooth_rx_message(BluetoothSppDevice& bt_spp)
     }
 }
 
-void loop()
-{
-    // --- temperature sampling at 4 Hz (max rate of the MAX6675) ---
-    static uint32_t lastRead = 0;
-    uint32_t now = millis();
+// ---------------------------------------------------------------------------
+// Temperature sampling: 4 Hz (max rate of the MAX6675, ~220 ms per conversion)
+// ---------------------------------------------------------------------------
 
-    // Will hold raw 16-bit frames from the MAX6675.
+/**
+* @brief Reads both MAX6675 probes, decodes the samples and pushes them into the ring buffer.
+*
+* Self-paced: does nothing until READ_INTERVAL_MS has elapsed since the last read. The raw
+* 16-bit frames are kept in static storage between calls.
+*/
+static void read_temperature_sensors()
+{
+    static uint32_t lastRead = 0;
     static uint16_t temp_sensor_1_payload = 0;
     static uint16_t temp_sensor_2_payload = 0;
 
+    uint32_t now = millis();
+    if (now - lastRead < READ_INTERVAL_MS)
+    {
+        return;
+    }
+    lastRead = now;
+
+    // Note: the MAX6675 starts conversions as soon as the CS pin is set to HIGH with a maximum
+    // conversion time of 220 milliseconds. Hence why we cannot poll faster than 4 Hz.
+    // => Issue 2 synchronous reads to get the temperatures
+    temp_sensor_1_payload = read_temperature_hex(TEMP_PROBE_1_CS_PIN);
+    temp_sensor_2_payload = read_temperature_hex(TEMP_PROBE_2_CS_PIN);
+
+    RingBufferSample ring_sample;
+    bool read_ok = read_temperature_sample_from_sensor(temp_sensor_1_payload, ring_sample.probe_1, sliding_window_probe_1);
+    #if LOG_DATA
+    if(false == read_ok)
+    {
+        log_sensor_status(temp_sensor_1_payload, 1);
+    }
+    else
+    {
+        // Log temperature, for debugging purposes
+        char msg[MAX_LOG_LENGTH] = {0};
+        uint16_t whole_part = ring_sample.probe_1.corrected / 10U;
+        uint16_t tenth_part = ring_sample.probe_1.corrected % 10U;
+        snprintf(msg, MAX_LOG_LENGTH, "[LOG] TEMP%d: %d.%d°C", 1, whole_part, tenth_part);
+        log_both(msg, bt_spp);
+    }
+    #endif
+
+    read_ok = read_temperature_sample_from_sensor(temp_sensor_2_payload, ring_sample.probe_2, sliding_window_probe_2);
+    #if LOG_DATA
+    if(false == read_ok)
+    {
+        log_sensor_status(temp_sensor_2_payload, 2);
+    }
+    else
+    {
+        // Log temperature, for debugging purposes
+        char msg[MAX_LOG_LENGTH] = {0};
+        uint16_t whole_part = ring_sample.probe_2.corrected / 10U;
+        uint16_t tenth_part = ring_sample.probe_2.corrected % 10U;
+        snprintf(msg, MAX_LOG_LENGTH, "[LOG] TEMP%d: %d.%d°C", 2, whole_part, tenth_part);
+        log_both(msg, bt_spp);
+    }
+    #endif
+
+    ring_sample.index = ring_buffer_index; // increment the local sample index (wraps around at 65535)
+    ring_sample.timestamp = (uint16_t)(now / 250); // store the timestamp in 1/4 second increments (4 Hz)
+
+    if (ring_buffer.push(ring_sample) != RING_BUFFER_OK)
+    {
+        // log_both(String("ERROR,RING_BUFFER_FULL,") + String(now / 1000.0, 2));
+    }
+    else
+    {
+        ring_buffer_index++; // increment the local sample index for the next sample
+    }
+}
+
+void loop()
+{
     // Wired as a low-side switch with a pull-up and a RC debouncing network.
     static bool last_button_state = HIGH;
 
@@ -485,64 +554,8 @@ void loop()
     // --- incoming SPP data: drain it and echo it on the USB console ---
     handle_bluetooth_rx_message(bt_spp);
 
-    // Time to read temperature sensors
-    if (now - lastRead >= READ_INTERVAL_MS)
-    {
-        lastRead = now;
-
-        // Note: the MAX6675 starts conversions as soon as the CS pin is set to HIGH with a maximum conversion time of 220 milliseconds.
-        // Hence why we cannot poll faster than 4 Hz.
-        // => Issue 2 synchronous reads to get the temperatures
-        temp_sensor_1_payload = read_temperature_hex(TEMP_PROBE_1_CS_PIN);
-        temp_sensor_2_payload = read_temperature_hex(TEMP_PROBE_2_CS_PIN);
-
-        RingBufferSample ring_sample;
-        bool read_ok = read_temperature_sample_from_sensor(temp_sensor_1_payload, ring_sample.probe_1, sliding_window_probe_1);
-        #if LOG_DATA
-        if(false == read_ok)
-        {
-            log_sensor_status(temp_sensor_1_payload, 1);
-        }
-        else
-        {
-            // Log temperature, for debugging purposes
-            char msg[MAX_LOG_LENGTH] = {0};
-            uint16_t whole_part = ring_sample.probe_1.corrected / 10U;
-            uint16_t tenth_part = ring_sample.probe_1.corrected % 10U;
-            snprintf(msg, MAX_LOG_LENGTH, "[LOG] TEMP%d: %d.%d°C", 1, whole_part, tenth_part);
-            log_both(msg, bt_spp);
-        }
-        #endif
-
-        read_ok = read_temperature_sample_from_sensor(temp_sensor_2_payload, ring_sample.probe_2, sliding_window_probe_2);
-        #if LOG_DATA
-        if(false == read_ok)
-        {
-            log_sensor_status(temp_sensor_2_payload, 2);
-        }
-        else
-        {
-            // Log temperature, for debugging purposes
-            char msg[MAX_LOG_LENGTH] = {0};
-            uint16_t whole_part = ring_sample.probe_2.corrected / 10U;
-            uint16_t tenth_part = ring_sample.probe_2.corrected % 10U;
-            snprintf(msg, MAX_LOG_LENGTH, "[LOG] TEMP%d: %d.%d°C", 2, whole_part, tenth_part);
-            log_both(msg, bt_spp);
-        }
-        #endif
-
-        ring_sample.index = ring_buffer_index; // increment the local sample index (wraps around at 65535)
-        ring_sample.timestamp = (uint16_t)(now / 250); // store the timestamp in 1/4 second increments (4 Hz)
-
-        if (ring_buffer.push(ring_sample) != RING_BUFFER_OK)
-        {
-            // log_both(String("ERROR,RING_BUFFER_FULL,") + String(now / 1000.0, 2));
-        }
-        else
-        {
-            ring_buffer_index++; // increment the local sample index for the next sample
-        }
-    }
+    // --- temperature sampling at 4 Hz (max rate of the MAX6675) ---
+    read_temperature_sensors();
 
     // --- push button: fires once per press (RC hardware debounce + software check) ---
     bool state = digitalRead(PIN_BUTTON);
