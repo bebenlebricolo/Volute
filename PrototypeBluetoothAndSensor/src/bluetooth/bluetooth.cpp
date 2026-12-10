@@ -10,8 +10,18 @@
 #include <string.h>
 #include <stdio.h>
 
-#define DEBUG_LOG(MSG) Serial.println(MSG)
+#define LOG_DEBUG_MSG (1)
 
+#ifdef LOG_DEBUG_MSG
+    #define DEBUG_LOG_BUF_SIZE (64U)
+    #define DEBUG_LOG(MSG) Serial.println(MSG)
+#else
+    #define DEBUG_LOG(MSG) // no op
+#endif
+// #define DEBUG_SKIP_PERSISTENCE (1)
+
+
+#define UART_AT_CMD_MAX_SIZE (32U)
 
 // DISCLAIMER/Note: this implementation lives in a mixed world between the Arduino framework and the
 // unavailability of the PICO C/C++ SDK within PlatformIO.
@@ -43,7 +53,7 @@ static BluetoothError hc_0x_send_at_cmd(const char* src_cmd,
                                         /* out */ char * const response_buffer,
                                         /* out */ uint8_t * const out_buf_length,
                                         /* out */ uint16_t * const total_bytes_received);
-static BluetoothError hc_0x_check_ready(bool needs_termination);
+static BluetoothError hc_0x_check_at_mode_ok(bool needs_termination);
 static BluetoothConnectionState hc_0x_probe_state_pin(int8_t state_pin);
 static bool hc_0x_baud_to_rate(BluetoothSppBaudRates baud, uint32_t * const out_baud);
 
@@ -309,9 +319,9 @@ static BluetoothError hc_0x_send_at_cmd(const char* src_cmd,
  *  - BLE_ERROR_CMD_TIMEOUT : device is unreachable on the UART bus. This can be a faulty hardware connection, missing device
  *    or the device is already up and connected/paired to a Bluetooth master. (This is a common behavior for HC-0x devices).
  */
-static BluetoothError hc_0x_check_ready(bool needs_termination)
+static BluetoothError hc_0x_check_at_mode_ok(bool needs_termination)
 {
-    const uint8_t CMD_SIZE = 10U;
+    const uint8_t CMD_SIZE = UART_AT_CMD_MAX_SIZE;
     char cmd_buffer[CMD_SIZE] = {0};
     uint8_t cmd_buffer_length = CMD_SIZE;
 
@@ -326,11 +336,13 @@ static BluetoothError hc_0x_check_ready(bool needs_termination)
         cmd_buffer_length = snprintf(cmd_buffer, CMD_SIZE, "AT");
     }
 
-    String log_msg = "Sending command: ";
-    log_msg += cmd_buffer;
+    #ifdef LOG_DEBUG_MSG
+    char log_msg[DEBUG_LOG_BUF_SIZE] = {0};
+    snprintf(log_msg, DEBUG_LOG_BUF_SIZE, "[BT] Sending command: %s", cmd_buffer);
     DEBUG_LOG( log_msg );
+    #endif
 
-    const uint8_t RESP_BUF_SIZE = 32U;
+    const uint8_t RESP_BUF_SIZE = UART_AT_CMD_MAX_SIZE;
     char resp_buffer[RESP_BUF_SIZE] = {0};
 
     uint8_t resp_buf_size = RESP_BUF_SIZE;
@@ -342,9 +354,10 @@ static BluetoothError hc_0x_check_ready(bool needs_termination)
                                              &resp_buf_size,
                                              &total_bytes);
 
-    log_msg = "Received: ";
-    log_msg += resp_buffer;
+    #ifdef LOG_DEBUG_MSG
+    snprintf(log_msg, DEBUG_LOG_BUF_SIZE, "[BT] Received: %s", resp_buffer);
     DEBUG_LOG( log_msg );
+    #endif
 
     // Check timeout and received data.
     // A timeout here can either indicate that the BLE device is completely unreachable
@@ -362,6 +375,11 @@ static BluetoothError hc_0x_check_ready(bool needs_termination)
     int start = memcmp(resp_buffer, "OK", 2U);
     if(start != 0)
     {
+        #ifdef LOG_DEBUG_MSG
+        snprintf(log_msg, DEBUG_LOG_BUF_SIZE, "[BT] No OK response found");
+        DEBUG_LOG( log_msg );
+        #endif
+
         return BluetoothError::BLE_ERROR_FAILED;
     }
 
@@ -397,7 +415,8 @@ static BluetoothConnectionState hc_0x_probe_state_pin(int8_t state_pin)
  */
 static BluetoothConnectionState hc_06_probe_connection(void)
 {
-    switch(hc_0x_check_ready(false))
+    BluetoothError at_mode_switch_error = hc_0x_check_at_mode_ok(false);
+    switch(at_mode_switch_error)
     {
         case BluetoothError::BLE_ERROR_OK:
             // "AT" answered with "OK": the module is free to talk AT commands, no peer connected.
@@ -678,7 +697,7 @@ static BluetoothError init_hc_06(BluetoothSppBaudRates init_baud,
     // 1) Probe at the target baud rate
     // ##################################################
     Serial1.begin(uart_baud_rate);
-    BluetoothError error = hc_0x_check_ready(false);
+    BluetoothError error = hc_0x_check_at_mode_ok(false);
     if (error == BluetoothError::BLE_ERROR_OK)
     {
         return hc_06_configure_found(uart_baud, uart_baud, ble_name, ble_pin);
@@ -691,7 +710,7 @@ static BluetoothError init_hc_06(BluetoothSppBaudRates init_baud,
     {
         Serial1.end();
         Serial1.begin(persisted_baud_rate);
-        error = hc_0x_check_ready(false);
+        error = hc_0x_check_at_mode_ok(false);
         if (error == BluetoothError::BLE_ERROR_OK)
         {
             return hc_06_configure_found(uart_baud, persisted_baud, ble_name, ble_pin);
@@ -705,7 +724,7 @@ static BluetoothError init_hc_06(BluetoothSppBaudRates init_baud,
     {
         Serial1.end();
         Serial1.begin(init_baud_rate);
-        error = hc_0x_check_ready(false);
+        error = hc_0x_check_at_mode_ok(false);
         if (error == BluetoothError::BLE_ERROR_OK)
         {
             return hc_06_configure_found(uart_baud, init_baud, ble_name, ble_pin);
@@ -735,7 +754,7 @@ static BluetoothError init_hc_06(BluetoothSppBaudRates init_baud,
 
             Serial1.end();
             Serial1.begin(HC_06_BAUDS_LUT[i]);
-            if (hc_0x_check_ready(false) == BluetoothError::BLE_ERROR_OK)
+            if (hc_0x_check_at_mode_ok(false) == BluetoothError::BLE_ERROR_OK)
             {
                 // Module found at an unexpected baud rate: full configuration, then baud change.
                 return hc_06_configure_found(uart_baud, scan_baud, ble_name, ble_pin);
@@ -1015,6 +1034,60 @@ static BluetoothError hc_05_apply_config(const char* ble_name, const char* ble_p
     return error;
 }
 
+static BluetoothError hc_0x_check_firmware_version(bool use_line_termination)
+{
+    char cmd_buffer[UART_AT_CMD_MAX_SIZE] = {0};
+    uint8_t cmd_real_length = 0;
+
+    // Check firmware version
+    // Checking the Version of the firmware
+
+    if(use_line_termination)
+    {
+        cmd_real_length = snprintf(cmd_buffer, UART_AT_CMD_MAX_SIZE, "AT+VERSION?%s", BLE_HC_05_UART_EOL);
+    }
+    else
+    {
+        // HC-06 variant with no line termination
+        cmd_real_length = snprintf(cmd_buffer, UART_AT_CMD_MAX_SIZE, "AT+VERSION");
+    }
+
+    #ifdef LOG_DEBUG_MSG
+    char log_msg[DEBUG_LOG_BUF_SIZE]= {0};
+    snprintf(log_msg, DEBUG_LOG_BUF_SIZE, "[BT] Checking version (cmd): %s", cmd_buffer);
+    DEBUG_LOG( log_msg );
+    #endif
+
+    // Send command
+    char resp_buffer[UART_AT_CMD_MAX_SIZE] = {0};
+    uint8_t resp_buf_size = UART_AT_CMD_MAX_SIZE;
+    uint16_t total_bytes = 0;
+    BluetoothError error = hc_0x_send_at_cmd(cmd_buffer,
+                                             cmd_real_length,
+                                             BLE_UART_TX_TIMEOUT_MS,
+                                             resp_buffer,
+                                             &resp_buf_size,
+                                             &total_bytes);
+
+    #ifdef LOG_DEBUG_MSG
+    snprintf(log_msg, DEBUG_LOG_BUF_SIZE, "[BT] Received response: %s", resp_buffer);
+    DEBUG_LOG( log_msg );
+    #endif
+
+    // Check timeout and received data.
+    // A timeout here can either indicate that the BLE device is completely unreachable
+    // on the UART, or that it's already paired and won't answer AT commands until bluetooth master cuts the connection.
+    if(error != BluetoothError::BLE_ERROR_OK)
+    {
+        if(error == BluetoothError::BLE_ERROR_CMD_TIMEOUT && total_bytes == 0)
+        {
+            return BluetoothError::BLE_ERROR_CMD_TIMEOUT;
+        }
+    }
+
+    return error;
+}
+
 /**
  * @brief HC-05 module answered "AT" at probe_baud: apply the configuration at that baud, then
  * power-cycle the module through EN so it comes back in data mode at the configured data baud
@@ -1051,6 +1124,21 @@ static BluetoothError hc_05_configure_found(BluetoothSppBaudRates data_baud,
         return error;
     }
 
+
+    // Checking firmware version
+    error = hc_0x_check_firmware_version(true);
+    if(error != BluetoothError::BLE_ERROR_OK)
+    {
+        #ifdef LOG_DEBUG_MSG
+        char log_msg[DEBUG_LOG_BUF_SIZE] = {0};
+        DEBUG_LOG("[BT] Caught error while checking version");
+        const char* error_string = nullptr;
+        (void) bluetooth_error_to_string(error, &error_string);
+        snprintf(log_msg, DEBUG_LOG_BUF_SIZE, "[BT] Error: %s", error_string);
+        DEBUG_LOG(log_msg);
+        #endif
+    }
+
     if(en_pin >= 0)
     {
         if(config_changed)
@@ -1066,8 +1154,10 @@ static BluetoothError hc_05_configure_found(BluetoothSppBaudRates data_baud,
         delay(BLE_HC_OX_BOOT_TIME_MS); // let the module boot in data mode
     }
 
+    #ifndef DEBUG_SKIP_PERSISTENCE
     // Module configured (and, when needed, moved): it now runs at the target data baud rate.
     (void)ble_persist_save_u16((uint16_t)data_baud);
+    #endif
 
     // Back to data mode at the configured data baud rate.
     Serial1.end();
@@ -1143,16 +1233,21 @@ static BluetoothError init_hc_05(BluetoothSppBaudRates config_baud,
 
     delay(BLE_HC_OX_BOOT_TIME_MS); // let the module(s) boot (only meaningful after an actual power cycle)
 
+    #ifdef LOG_DEBUG_MSG
+    char log_msg[DEBUG_LOG_BUF_SIZE] = {0};
     DEBUG_LOG("[BT] STARTING HC-05 config");
-    String log_msg = "[BT] Using baudrate:";
-    log_msg += config_baud_rate;
+    snprintf(log_msg, DEBUG_LOG_BUF_SIZE, "[BT] Using baudrate: %d", config_baud_rate);
     DEBUG_LOG(log_msg);
+    #endif
+
 
     // Load the last baud rate the module was configured with (Pico-side cache, see
     // bluetooth_persistence). Defaults to the target when nothing valid is stored.
-    BluetoothSppBaudRates persisted_baud = data_baud;
     bool has_persisted = false;
+    BluetoothSppBaudRates persisted_baud = data_baud;
     uint32_t persisted_baud_rate = 0;
+
+    #ifndef DEBUG_SKIP_PERSISTENCE
     uint16_t persisted_code = 0;
     if(true == ble_persist_load_u16(&persisted_code))
     {
@@ -1162,21 +1257,27 @@ static BluetoothError init_hc_05(BluetoothSppBaudRates config_baud,
         if(true == has_persisted)
         {
             persisted_baud = (BluetoothSppBaudRates)persisted_code;
+            Serial1.begin(persisted_baud_rate);
         }
     }
+    #endif
 
     // ##################################################
     // 1) STATE pin FIRST: a connected (paired) module forwards UART bytes to its BT peer and
     //    ignores AT commands — probing it would only push "AT" noise onto the peer's terminal.
     //    Bypass the whole AT flow when the pad reads connected.
     // ##################################################
-    if((state_pin >= 0) && (BLE_CONNECTED == hc_0x_probe_state_pin(state_pin)))
+    if((state_pin >= 0)
+    && (BLE_CONNECTED == hc_0x_probe_state_pin(state_pin)))
     {
         DEBUG_LOG("[BT] HC-05 already connected, switching to log mode");
 
         // A connected HC-05 forwards UART bytes to the peer and ignores AT commands.
         // Stay in data mode at the configured baud (persisted when known, target otherwise).
-        Serial1.begin(has_persisted ? persisted_baud_rate : data_baud_rate);
+        if(false == has_persisted)
+        {
+            Serial1.begin(data_baud_rate);
+        }
         return BluetoothError::BLE_ERROR_OK;
     }
 
@@ -1185,68 +1286,33 @@ static BluetoothError init_hc_05(BluetoothSppBaudRates config_baud,
     //    already-reconfigured one — runs there)
     // ##################################################
     Serial1.begin(data_baud_rate, SERIAL_8N1);
-    BluetoothError error = hc_0x_check_ready(true);
+    BluetoothError error = hc_0x_check_at_mode_ok(true);
     if(error == BluetoothError::BLE_ERROR_OK)
     {
         DEBUG_LOG("[BT] HC-05 answered at target baud");
         return hc_05_configure_found(data_baud, data_baud, ble_name, ble_pin, en_pin);
     }
 
-    #if 0
-     // Checking the Version of the firmware
-    if(true == needs_termination)
-    {
-        cmd_buffer_length = snprintf(cmd_buffer, CMD_SIZE, "AT+VERSION?%s", BLE_HC_05_UART_EOL);
-    }
-    else
-    {
-        cmd_buffer_length = snprintf(cmd_buffer, CMD_SIZE, "AT");
-    }
-
-    log_msg = "Sending command: ";
-    log_msg += cmd_buffer;
-    DEBUG_LOG( log_msg );
-
-    error = hc_0x_send_at_cmd(cmd_buffer,
-                              cmd_buffer_length,
-                              BLE_UART_TX_TIMEOUT_MS,
-                              resp_buffer,
-                              &resp_buf_size,
-                              &total_bytes);
-
-    log_msg = "Received: ";
-    log_msg += resp_buffer;
-    DEBUG_LOG( log_msg );
-
-    // Check timeout and received data.
-    // A timeout here can either indicate that the BLE device is completely unreachable
-    // on the UART, or that it's already paired and won't answer AT commands until bluetooth master cuts the connection.
-    if(error != BluetoothError::BLE_ERROR_OK)
-    {
-        if(error == BluetoothError::BLE_ERROR_CMD_TIMEOUT && total_bytes == 0)
-        {
-            return BluetoothError::BLE_ERROR_CMD_TIMEOUT;
-        }
-        return error;
-    }
-
-    #endif
 
     // ##################################################
     // 3) AT probe at the persisted baud rate (last known working one)
     // ##################################################
+    #ifndef DEBUG_SKIP_PERSISTENCE
     if(has_persisted && (persisted_baud != data_baud))
     {
         Serial1.end();
         Serial1.begin(persisted_baud_rate, SERIAL_8N1);
-        error = hc_0x_check_ready(true);
+        error = hc_0x_check_at_mode_ok(true);
         if(error == BluetoothError::BLE_ERROR_OK)
         {
             DEBUG_LOG("[BT] HC-05 answered at persisted baud");
             return hc_05_configure_found(data_baud, persisted_baud, ble_name, ble_pin, en_pin);
         }
     }
+    #endif
 
+    // Disabling more, I want to see the firmware versions !
+    #ifndef DEBUG_SKIP_PERSISTENCE
     // ##################################################
     // 4) AT probe at the AT-mode baud (38400 8N1): AT mode cannot be pin-selected on an
     //    EN-type HC-05 — it is entered externally (onboard button held at power-up)
@@ -1255,13 +1321,14 @@ static BluetoothError init_hc_05(BluetoothSppBaudRates config_baud,
     {
         Serial1.end();
         Serial1.begin(config_baud_rate, SERIAL_8N1);
-        error = hc_0x_check_ready(true);
+        error = hc_0x_check_at_mode_ok(true);
         if(error == BluetoothError::BLE_ERROR_OK)
         {
             DEBUG_LOG("[BT] HC-05 in AT mode at config baud");
             return hc_05_configure_found(data_baud, config_baud, ble_name, ble_pin, en_pin);
         }
     }
+    #endif
 
     // ##################################################
     // 5) Full baud rate scan (module possibly reconfigured by a third party, or stuck in AT
@@ -1271,11 +1338,15 @@ static BluetoothError init_hc_05(BluetoothSppBaudRates config_baud,
     // ##################################################
     bool state_connected = (state_pin >= 0) && (BLE_CONNECTED == hc_0x_probe_state_pin(state_pin));
 
-    if((false == state_connected) && (false == has_persisted))
+
+    DEBUG_LOG("[BT] Module has not responded yet; probing at other baudrates ...");
+    if((false == state_connected)
+    && (false == has_persisted))
     {
         for(uint8_t i = 0U; i < (sizeof(HC_06_BAUDS_LUT) / sizeof(HC_06_BAUDS_LUT[0])); i++)
         {
             BluetoothSppBaudRates scan_baud = (BluetoothSppBaudRates)(i + 1U);
+            uint32_t current_baud_rate = HC_06_BAUDS_LUT[i];
 
             // Baud rates already probed above: do not pay their timeouts twice.
             if((scan_baud == data_baud) || (scan_baud == config_baud)
@@ -1285,22 +1356,29 @@ static BluetoothError init_hc_05(BluetoothSppBaudRates config_baud,
             }
 
             Serial1.end();
-            Serial1.begin(HC_06_BAUDS_LUT[i], SERIAL_8N1);
-            if(hc_0x_check_ready(true) == BluetoothError::BLE_ERROR_OK)
+            Serial1.begin(current_baud_rate, SERIAL_8N1);
+            snprintf(log_msg, DEBUG_LOG_BUF_SIZE, "[BT] Probing at baud: %d", current_baud_rate);
+            DEBUG_LOG(log_msg);
+            if(hc_0x_check_at_mode_ok(true) == BluetoothError::BLE_ERROR_OK)
             {
                 DEBUG_LOG("[BT] HC-05 answered during baud scan");
                 return hc_05_configure_found(data_baud, scan_baud, ble_name, ble_pin, en_pin);
             }
         }
+
     }
 
     // Nobody answered at any probed baud rate: the module is most likely already paired and
     // silent (it forwards/discards AT bytes), or absent. Stay in data mode at the persisted baud
     // when known, the target otherwise — permissive fallback, same as the HC-06 flow.
     // No configuration was applied.
+    #ifdef LOG_DEBUG_MSG
     DEBUG_LOG("[BT] No AT answer at any baud: paired / absent / wrong module, no config applied");
+    #endif
+
     Serial1.end();
     Serial1.begin(has_persisted ? persisted_baud_rate : data_baud_rate);
+
     return BluetoothError::BLE_ERROR_OK;
 }
 
@@ -1362,7 +1440,7 @@ BluetoothError BluetoothSppDevice::init()
                 // HC-05: the EN pin powers the module (driven HIGH once, never LOW); AT mode is
                 // only probed at the dedicated AT baud (default 38400) in case it was entered
                 // externally (onboard button at power-up).
-                init_status = init_hc_05(BLE_HC_06_INIT_BAUD, // TMP switch back to HC-05
+                init_status = init_hc_05(BLE_HC_05_INIT_BAUD, // TMP switch back to HC-05
                                         uart_config.baud_rate,
                                         host_name,
                                         pin_code,

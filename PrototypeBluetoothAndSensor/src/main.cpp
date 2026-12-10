@@ -14,6 +14,7 @@
 
 // Regular log sizes, used for USB logging and general monitoring
 #define MAX_LOG_LENGTH (64U)
+#define LOG_DATA 0
 
 // ---------------------------------------------------------------------------
 // Pinout
