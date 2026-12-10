@@ -12,6 +12,8 @@
 
 #define MAX6675_MAX_CONVERSION_DELAY_MS (220U)
 
+#define BT_APP_RX_BUFFER_SIZE (128U)
+
 // Regular log sizes, used for USB logging and general monitoring
 #define MAX_LOG_LENGTH (64U)
 #define LOG_DATA 0
@@ -367,6 +369,7 @@ void loop()
     static bool last_button_state = HIGH;
     static char full_bt_received_message[128] = {0};
     static uint8_t read_bytes = 0;
+    static uint16_t total_bt_received_bytes = 0;
     static bool bt_is_reading = false;
 
     BluetoothError bt_error = bt_spp.update();
@@ -382,15 +385,16 @@ void loop()
         // Switch the reading mode
         if(bt_is_reading == false)
         {
+            total_bt_received_bytes = 0;
+            read_bytes = 0;
             Serial.println("[BT RX] new message received !");
             bt_is_reading = true;
         }
 
-        char bt_rx_buffer[128];
+        char bt_rx_buffer[BT_APP_RX_BUFFER_SIZE];
         uint16_t written = 0;
-        bool truncated = false;
 
-        // Sink all now, but this will be used asynchronously later (recompose the full RX payload)
+        // Drain the RX buffer and reassemble the full payload until a \r\n terminator is found.
         while (bt_spp.get_status() == BluetoothStatus::BLE_STATUS_NEW_DATA_AVAILABLE)
         {
             BluetoothError read_error = bt_spp.read(bt_rx_buffer, sizeof(bt_rx_buffer) - 1, &written);
@@ -399,58 +403,60 @@ void loop()
                 break;
             }
 
-            if(read_bytes >= 127)
-            {
+            // Add all characters until message reset
+            total_bt_received_bytes += written;
 
-                // Sink all incoming bytes.
-                truncated = true;
-                continue;
+            // Look for a line terminator within the `written` bytes.
+            // Accept '\n' alone (most phone terminals send just LF) or "\r\n".
+            // Manual scan: safe with embedded \0.
+            char* found_line_termination = NULL;
+            for (uint16_t i = 0; i < written; i++)
+            {
+                if (bt_rx_buffer[i] == '\n')
+                {
+                    found_line_termination = &bt_rx_buffer[i];
+                    // If preceded by '\r', exclude it from the payload
+                    if (i > 0 && bt_rx_buffer[i - 1] == '\r')
+                    {
+                        found_line_termination = &bt_rx_buffer[i - 1];
+                    }
+                    break;
+                }
             }
 
-            // We need to truncate the incoming buffer and stop parsing here
-            char* found_line_termination = strnstr(bt_rx_buffer, "\r\n", written);
-            if(found_line_termination != NULL)
+            // Copy up to the terminator (or the whole chunk if none found)
+            uint16_t to_copy = found_line_termination ? (uint16_t)(found_line_termination - bt_rx_buffer) : written;
+            uint16_t remaining_capacity = BT_APP_RX_BUFFER_SIZE - read_bytes - 1; // leave room for the terminating \0
+            if (to_copy > remaining_capacity)
             {
-                // Get the length of the resulting string to be captured
-                written = found_line_termination - bt_rx_buffer;
+                to_copy = remaining_capacity;
             }
 
-            uint8_t copy_size = written;
-            uint8_t remaining_capacity = 128U - read_bytes - 1; // leave room for the terminating \0
-            if(written > remaining_capacity)
-            {
-                copy_size = remaining_capacity;
-            }
+            memcpy(full_bt_received_message + read_bytes, bt_rx_buffer, to_copy);
+            read_bytes += to_copy;
+            full_bt_received_message[read_bytes] = '\0';
 
-            strncpy(full_bt_received_message + read_bytes, bt_rx_buffer, copy_size);
-            read_bytes += copy_size;
-
-            // truncate the message, stop here.
-            if(read_bytes >= 128 - 1)
+            // End of message: log it and reset cursors. Remaining bytes (if any) stay in the
+            // SPP RX buffer and will be picked up on the next loop iteration.
+            if (found_line_termination)
             {
-                full_bt_received_message[127] = '\0';
-            }
-
-            // Stop processing - maybe there is still some data left in the RX buffer, will be caught on next loop.
-            if(found_line_termination)
-            {
-                // Reset cursors
                 bt_is_reading = false;
-                Serial.println(full_bt_received_message);
-                memset(full_bt_received_message, 0, 128U);
+                Serial.print(full_bt_received_message);
+                Serial.println("");
+                memset(full_bt_received_message, 0, BT_APP_RX_BUFFER_SIZE);
                 read_bytes = 0;
                 break;
             }
-        }
 
-        // Empty everything
-        if(truncated)
-        {
-            // Reset cursors
-            bt_is_reading = false;
-            Serial.println(full_bt_received_message);
-            memset(full_bt_received_message, 0, 128U);
-            read_bytes = 0;
+            // Buffer full without a terminator: log what we have and reset.
+            if (read_bytes >= BT_APP_RX_BUFFER_SIZE - 1)
+            {
+                // Dump what we have so far
+                Serial.print(full_bt_received_message);
+                memset(full_bt_received_message, 0, BT_APP_RX_BUFFER_SIZE);
+                read_bytes = 0;
+                break;
+            }
         }
     }
 
