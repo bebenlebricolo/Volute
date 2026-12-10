@@ -43,7 +43,7 @@ Two layers with a strict wall between them:
 
 | File | Role |
 |---|---|
-| `line_parser.{h,c}` | Byte stream → line, one instance per transport. Reassembles `'\n'`-terminated lines, strips a trailing `'\r'`, enforces the 128-byte client → device cap (overlong line = discarded, resync on the next `'\n'`), delivers NUL-terminated lines. See "Line reader contract" below |
+| `line_reader.{h,c}` | Byte stream → line, one instance per transport. Reassembles `'\n'`-terminated lines, strips a trailing `'\r'`, enforces the 128-byte client → device cap (overlong line = discarded, resync on the next `'\n'`), delivers NUL-terminated lines. See "Line reader contract" below |
 | `commands.h` | Protocol vocabularies: `Command_t` (command codes), `MessageType_t` (frame kinds: CMD/NEXT/OK/ERR/EVT), `CommandError_t` (common error codes + sentinel for future command-specific codes) |
 | `command_messages.h` | In-memory message model: `MessageHeader_t`, `CommandMessage_t`, `ResponseMessage_t`, `ErrorMessage_t`, `EventMessage_t`. Data structures only — no function |
 | `command_resolver.{h,c}` | Wire codec vocabulary: enum ↔ text token lookup tables and decode/encode helpers for commands, message types and error codes |
@@ -53,17 +53,19 @@ Two layers with a strict wall between them:
 
 ## Line reader contract
 
-The line reader (`line_parser.{h,c}`) is the first stage of the protocol layer: it turns the
+The line reader (`line_reader.{h,c}`) is the first stage of the protocol layer: it turns the
 raw RX byte stream of one transport into clean, NUL-terminated lines. It is
-transport-agnostic code (pure C, host-testable); each transport owns **one instance** and
-only feeds it bytes — the response to a request always goes back on the transport the
-request came from.
+transport-agnostic code (pure C, host-testable); each transport owns **one instance** (a
+`uint8_t` handle from `line_reader_register_handle()`, instances living in a static pool
+inside `line_reader.c` — AvrAsyncCore i2c-style) and only feeds it bytes — the response to
+a request always goes back on the transport the request came from.
 
 Rules enforced by the reader (the wire-level frame limits live in
 [../../docs/BluetoothLinkProtocol.md](../../docs/BluetoothLinkProtocol.md)):
 
-* **Delimiter:** `'\n'` (0x0A). One trailing `'\r'` (0x0D) immediately before it is stripped
-  (terminals sending CRLF are accepted). Empty lines are skipped.
+* **Delimiter:** `'\n'` (0x0A). One trailing `'\r'` (0x0D) immediately before it is swallowed
+  (terminals sending CRLF are accepted); an isolated `'\r'` makes the line `INVALID`.
+  Empty lines are delivered with length 0 and discarded (the parser rejects them).
 * **Frame cap:** a client → device line holds at most **128 bytes** of content. The parser
   does NOT enforce this cap — the line discipline does. A line that exceeds the cap before
   its `'\n'` is discarded, and the reader keeps discarding until the next `'\n'` (resync):
@@ -81,31 +83,41 @@ Rules enforced by the reader (the wire-level frame limits live in
   the next `'\n'`. A *structurally valid* frame is always answered — worst case
   `ERR|<NAME>|<SEQ>|UNKNOWN_CMD` from the dispatcher.
 * **Chunking:** one RX chunk (UART read, GATT notification) may contain zero, one or several
-  lines, and one line may span several chunks. The reader accumulates bytes until `'\n'`.
+  lines, and one line may span several chunks. The reader accumulates bytes until `'\n'` and
+  reports at most one completed line per call; the `consumed` out-param tells how many input
+  bytes were used, so the caller re-feeds the remainder (`buffer + consumed`) for the next
+  line.
 * **No dynamic allocation, no ISR/RTOS context:** state lives in a static struct, called
   from the cooperative main loop only.
 
-Typical wiring per transport (illustrative shape — the reader API is the one being
-implemented in `line_parser.h`):
+Typical wiring per transport (API as declared in `line_reader.h`):
 
 ```c
-LineReader_t reader;                    // one per transport, static storage
-line_reader_init(&reader);
+static const uint8_t reader_id = line_reader_register_handle();  // one per transport
 
 while (transport_has_bytes()) {
     uint16_t n = transport_read(chunk, sizeof(chunk));
-    line_reader_feed(&reader, chunk, n);
-    char* line; uint32_t line_length;
-    while (line_reader_next(&reader, &line, &line_length) == LINE_READER_LINE_READY) {
-        CommandMessage_t request;
-        if (command_parser_parse_message(line, line_length, &request)) {
-            char out_line[COMMAND_DISPATCHER_PAYLOAD_SIZE + 64];
-            uint32_t out_len = command_dispatcher_dispatch(&request, out_line, sizeof(out_line));
-            if (out_len > 0) {
-                transport_send(out_line, out_len);   // same transport, trailing '\n' included
+    uint32_t off = 0;
+    while (off < n) {
+        uint32_t consumed = 0;
+        line_reader_error_t st = line_reader_read_buffer(reader_id, chunk + off, n - off, &consumed);
+        off += consumed;
+        if (st == LINE_READER_ERROR_OK) {
+            char* line; uint32_t line_length;
+            line_reader_get_full_line(reader_id, &line, &line_length);  // NUL-terminated at line[line_length]
+            CommandMessage_t request;
+            if (command_parser_parse_message(line, line_length, &request)) {
+                char out_line[COMMAND_DISPATCHER_PAYLOAD_SIZE + 64];
+                uint32_t out_len = command_dispatcher_dispatch(&request, out_line, sizeof(out_line));
+                if (out_len > 0) {
+                    transport_send(out_line, out_len);   // same transport, trailing '\n' included
+                }
             }
+            // else: malformed frame, silently discarded
+            line_reader_clear(reader_id);        // the parser split the line in place
         }
-        // else: malformed frame, silently discarded
+        // LINE_READER_ERROR_READ_OK_NO_EOL: keep accumulating on the next chunk.
+        // LINE_READER_ERROR_TOO_LONG / INVALID: line already discarded, stream resyncs on next '\n'.
     }
 }
 ```
@@ -115,7 +127,7 @@ while (transport_has_bytes()) {
 | Stage | File | Owns | Explicitly does NOT |
 |---|---|---|---|
 | Transport | `main.cpp`, BT driver | feeding the reader with RX bytes, sending the response line | any framing logic |
-| Line reader | `line_parser.{h,c}` | bytes → lines: `'\n'` splitting, `'\r'` strip, 128-byte cap, resync | frame grammar (CMD/NEXT shapes) |
+| Line reader | `line_reader.{h,c}` | bytes → lines: `'\n'` splitting, `'\r'` strip, 128-byte cap, resync | frame grammar (CMD/NEXT shapes) |
 | Parser | `command_parser.{h,c}` | line → `CommandMessage_t`, in-place split, grammar validation | the 128-byte cap, routing |
 | Dispatcher | `command_dispatcher.{h,c}` | routing via the handler table, OK/ERR frame formatting | application knowledge |
 | Encoder | `command_encoder.{h,c}` | message → line (trailing `'\n'` included) | — |
