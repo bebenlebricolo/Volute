@@ -10,7 +10,7 @@
 #include <string.h>
 #include <stdio.h>
 
-#define LOG_DEBUG_MSG (1)
+// #define LOG_DEBUG_MSG
 
 #ifdef LOG_DEBUG_MSG
     #define DEBUG_LOG_BUF_SIZE (64U)
@@ -1139,7 +1139,17 @@ static BluetoothError hc_05_configure_found(BluetoothSppBaudRates data_baud,
     {
         if(config_changed)
         {
+            #ifdef LOG_DEBUG_MSG
+            char log_msg[DEBUG_LOG_BUF_SIZE] = {0};
             DEBUG_LOG("[BT] HC-05 config changed, rebooting module to apply it");
+            DEBUG_LOG("[BT] Config:");
+            snprintf(log_msg, DEBUG_LOG_BUF_SIZE, "    Name: %s", ble_name);
+            DEBUG_LOG(log_msg);
+            snprintf(log_msg, DEBUG_LOG_BUF_SIZE, "    Bluetooth PIN: %s", ble_pin);
+            DEBUG_LOG(log_msg);
+            snprintf(log_msg, DEBUG_LOG_BUF_SIZE, "    Baud rate: %d", data_baud_rate);
+            DEBUG_LOG(log_msg);
+            #endif
         }
         else
         {
@@ -1353,8 +1363,12 @@ static BluetoothError init_hc_05(BluetoothSppBaudRates config_baud,
 
             Serial1.end();
             Serial1.begin(current_baud_rate, SERIAL_8N1);
+
+            #ifdef LOG_DEBUG_MSG
             snprintf(log_msg, DEBUG_LOG_BUF_SIZE, "[BT] Probing at baud: %d", current_baud_rate);
             DEBUG_LOG(log_msg);
+            #endif
+
             if(hc_0x_check_at_mode_ok(true) == BluetoothError::BLE_ERROR_OK)
             {
                 DEBUG_LOG("[BT] HC-05 answered during baud scan");
@@ -1520,11 +1534,11 @@ BluetoothError BluetoothSppDevice::force_reboot()
     // If the module answers in AT mode (onboard button held at power-up), the configuration is
     // re-applied — this is how a pending AT+UART takes effect after the reboot.
     BluetoothError error = init_hc_05(BLE_HC_05_INIT_BAUD,
-                                       uart_config.baud_rate,
-                                       host_name,
-                                       pin_code,
-                                       en_pin,
-                                       state_pin);
+                                      uart_config.baud_rate,
+                                      host_name,
+                                      pin_code,
+                                      en_pin,
+                                      state_pin);
 
     if((error == BluetoothError::BLE_ERROR_OK)
     || (error == BluetoothError::BLE_ERROR_OVERFLOW))
@@ -1598,12 +1612,6 @@ BluetoothError BluetoothSppDevice::send(const char* message, const uint16_t leng
     {
         return BluetoothError::BLE_ERROR_BUSY;
     }
-
-    // #ifdef LOG_DEBUG_MSG
-    // char log_msg[DEBUG_LOG_BUF_SIZE*2] = {0};
-    // snprintf(log_msg, DEBUG_LOG_BUF_SIZE*2, "[BT] Starting TX: %s", message);
-    // DEBUG_LOG(log_msg);
-    // #endif
 
     // Copy data to tx buffer and reset the cursor, then try to hand it over to the UART right
     // away. write() returns how many bytes the core TX buffer actually accepted; anything left

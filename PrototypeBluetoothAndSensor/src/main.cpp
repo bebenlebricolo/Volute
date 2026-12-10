@@ -2,13 +2,15 @@
 #include <SPI.h>
 #include <stdio.h>
 
+// For watchdog based reboot
+#include "hardware/watchdog.h"
+
 #include "data/temperature_sample.h"
 #include "data/ring_buffer.h"
 #include "filters/sliding_window.h"
 #include "config.h"
 #include "commands/commands.h"
 #include "bluetooth/bluetooth.h"
-
 
 #define MAX6675_MAX_CONVERSION_DELAY_MS (220U)
 
@@ -216,7 +218,7 @@ static BluetoothSppDevice bt_spp; // HC-06 wired on Serial1
 static bool init_bluetooth()
 {
     bt_spp.device_kind = BleDeviceKind::BLE_SPP_HC_05;
-    bt_spp.uart_config.baud_rate = BT_BAUD;
+    bt_spp.uart_config.baud_rate = BluetoothSppBaudRates::BLE_SPP_BAUD_921600;
 
     // HC-06: EN and STATE pads are not wired on the module -> en_pin/state_pin stay at their
     // default -1 ("not wired"): the driver probes in pure software and assumes paired when the
@@ -543,11 +545,55 @@ static void read_temperature_sensors()
     }
 }
 
+// ---------------------------------------------------------------------------
+// Push button: short press = event log, long press (2 s) = software reboot
+// ---------------------------------------------------------------------------
+
+#define BUTTON_LONG_PRESS_MS (2000U)
+
+/**
+* @brief Handles the push button (low-side switch, active LOW).
+*
+* Falling edge logs EVENT,BUTTON; rising edge logs EVENT,BUTTON_RELEASE. Holding the button
+* down for BUTTON_LONG_PRESS_MS triggers a software reboot of the Pico (rp2040.restart()).
+*/
+static void handle_button()
+{
+    static bool last_button_state = HIGH;
+    static uint32_t press_start = 0;
+    static bool long_press_fired = false;
+
+    bool state = digitalRead(PIN_BUTTON);
+    uint32_t now = millis();
+
+    if (last_button_state == HIGH && state == LOW)
+    {
+        press_start = now;
+        long_press_fired = false;
+        digitalWrite(STATUS_LED, HIGH); // toggle the onboard LED
+        log_both(String("EVENT,BUTTON,") + String(now / 1000.0, 2), bt_spp);
+    }
+    else if (last_button_state == LOW && state == HIGH)
+    {
+        digitalWrite(STATUS_LED, LOW); // toggle the onboard LED
+        log_both(String("EVENT,BUTTON_RELEASE,") + String(now / 1000.0, 2), bt_spp);
+    }
+
+    // Long press: held for 2 s -> log it, give the BT TX line a moment to drain, then reboot.
+    if (state == LOW && !long_press_fired && (now - press_start >= BUTTON_LONG_PRESS_MS))
+    {
+        long_press_fired = true;
+        log_both("[BOOT] Long press detected, rebooting...", bt_spp);
+        delay(200); // let the UART ISR flush the pending TX bytes before resetting
+        watchdog_reboot(0, 0, 1);
+        while(true);
+    }
+
+    last_button_state = state;
+}
+
 void loop()
 {
-    // Wired as a low-side switch with a pull-up and a RC debouncing network.
-    static bool last_button_state = HIGH;
-
     BluetoothError bt_error = bt_spp.update();
     (void) bt_error;
 
@@ -557,19 +603,6 @@ void loop()
     // --- temperature sampling at 4 Hz (max rate of the MAX6675) ---
     read_temperature_sensors();
 
-    // --- push button: fires once per press (RC hardware debounce + software check) ---
-    bool state = digitalRead(PIN_BUTTON);
-    if (last_button_state == HIGH && state == LOW)
-    {
-        digitalWrite(STATUS_LED, HIGH); // toggle the onboard LED
-        log_both(String("EVENT,BUTTON,") + String(millis() / 1000.0, 2), bt_spp);
-    }
-    else if (last_button_state == LOW && state == HIGH)
-    {
-        digitalWrite(STATUS_LED, LOW); // toggle the onboard LED
-        log_both(String("EVENT,BUTTON_RELEASE,") + String(millis() / 1000.0, 2), bt_spp);
-    }
-
-
-    last_button_state = state;
+    // --- push button: short press = event, long press (2 s) = reboot ---
+    handle_button();
 }
