@@ -4,7 +4,7 @@ One handler per protocol command, plus the static wiring that maps commands to t
 handlers: `CommandHandler_Table` (declared in `command_handlers.h`, defined in
 `command_handler_table.c` — C, for the designated initializers), referenced — but never
 declared or implemented — by the dispatcher (`command_dispatcher.c`, see
-[../commands/README.md](../commands/README.md) for the protocol layer and the pipeline).
+[../protocol/README.md](../protocol/README.md) for the protocol layer and the pipeline).
 
 Handlers are application-layer components: each of them is pre-wired to the application
 modules it needs through typed accessors — `config_get()` (config module), the ring

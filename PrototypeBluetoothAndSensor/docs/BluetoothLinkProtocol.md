@@ -4,7 +4,7 @@ This document specifies the communication protocol between a Bluetooth client de
 smartphone) and the embedded device (Pico + sensors, with an HC-05/06 SPP module — or a Pico W
 with its onboard Cypress BLE chip).
 
-It is the reference for both sides of the link: the embedded firmware (`commands/` layer) and
+It is the reference for both sides of the link: the embedded firmware (`protocol/` layer) and
 any client application (Android, iOS, desktop terminal).
 
 # Constraints
@@ -106,9 +106,24 @@ A first byte with the high bit set (`>= 0x80`) is reserved for future binary fra
 frames always start below `0x80`, so the two framings can coexist unambiguously. This
 reservation exists so that adding binary bulk later never breaks existing text clients.
 
+## Line discipline (device side)
+
+How the device reassembles frames from the byte stream — client implementers should know
+this because it is observable on the link:
+
+* A frame ends at the first `\n`. A `\r` immediately before it is ignored (CRLF terminals
+  are accepted); a `\r` anywhere else inside the frame makes the frame malformed.
+* Client → device lines longer than 128 bytes are **silently discarded**: no `ERR` is sent
+  (a truncated frame cannot be trusted, so no reliable NAME/SEQ can be echoed) and the
+  device resynchronizes on the next `\n`. Clients must enforce the 128-byte limit themselves
+  and must treat a missing answer as "frame dropped", not as a device failure.
+* Empty lines are ignored.
+* A line whose first byte is `>= 0x80` is reserved (binary frames, future work) and is
+  discarded by current firmware.
+
 # Commands
 
-Command wire names map 1:1 to the firmware `Command_t` enum (`commands/commands.h`).
+Command wire names map 1:1 to the firmware `Command_t` enum (`protocol/commands.h`).
 Adding a command is a table entry in the firmware, not a protocol change. The firmware
 lookup table (`CommandHandler_Lookup`) is the single source of truth for wire names and
 favors compact forms over their (more verbose) enum counterparts.

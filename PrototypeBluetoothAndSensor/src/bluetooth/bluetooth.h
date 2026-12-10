@@ -55,7 +55,7 @@ enum class BluetoothError : uint8_t
     BLE_ERROR_OK,                 // Operation succeeded
     BLE_ERROR_ARG,                // Argument error, usually invalid input
     BLE_ERROR_INVALID_STATE,      // A command was issues while the device was in an invalid state
-    BLE_ERROR_NOT_INITIALIZED,    // Device is not initialized yet and cannot handle commands/requests
+    BLE_ERROR_NOT_INITIALIZED,    // Device is not initialized yet and cannot handle protocol/requests
     BLE_ERROR_FAILED,             // Operation failed
 
     /**

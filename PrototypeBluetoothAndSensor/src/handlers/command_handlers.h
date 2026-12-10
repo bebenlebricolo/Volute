@@ -5,7 +5,7 @@
 extern "C" {
 #endif
 
-#include "commands/command_dispatcher.h"
+#include "protocol/command_dispatcher.h"
 
 /**
  * @brief Application-layer command handlers.

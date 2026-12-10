@@ -9,7 +9,7 @@
 #include "data/ring_buffer.h"
 #include "filters/sliding_window.h"
 #include "config.h"
-#include "commands/commands.h"
+#include "protocol/commands.h"
 #include "bluetooth/bluetooth.h"
 
 #define MAX6675_MAX_CONVERSION_DELAY_MS (220U)
