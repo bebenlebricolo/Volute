@@ -105,11 +105,7 @@ struct SppInternalState
     struct
     {
         uint16_t capacity = 0;  // Amount of data the transfer holds; 0 = no transfer armed
-        uint16_t cursor = 0;    // Send position: data before it was already handed over to the core TX buffer
-        // Capacity of the core UART TX buffer, captured once at init (availableForWrite() on an
-        // empty line). availableForWrite() == tx_core_capacity means the core buffer has fully
-        // drained: the last queued byte left the software side (hardware FIFO excepted).
-        uint16_t core_capacity = 0;
+        uint16_t cursor = 0;    // Send position: data before it was already handed over to the UART
         uint8_t buffer[BLE_MAX_TX_BUFFER_SIZE] = {0};
     } tx;
 
@@ -1384,6 +1380,35 @@ static BluetoothError init_hc_05(BluetoothSppBaudRates config_baud,
 
 
 /**
+ * @brief Pumps the armed TX transfer into the UART, chunk by chunk.
+ *
+ * Relies solely on the return value of Serial1.write() (bytes actually accepted by the core
+ * TX buffer) — never on availableForWrite(), which is not overridden by Arduino::UART on this
+ * core and would stay 0 forever. When write() accepts fewer bytes than requested (or 0), the
+ * remaining bytes stay armed and will be retried on the next call (from send() or update()).
+ */
+static void spp_pump_tx(void)
+{
+    while (spp_status.tx.cursor < spp_status.tx.capacity)
+    {
+        uint16_t remaining = (uint16_t)(spp_status.tx.capacity - spp_status.tx.cursor);
+        size_t sent = Serial1.write(spp_status.tx.buffer + spp_status.tx.cursor, remaining);
+        if (sent == 0U)
+        {
+            break; // core TX buffer full for now; retry on next pump
+        }
+        spp_status.tx.cursor += (uint16_t)sent;
+    }
+
+    if (spp_status.tx.cursor >= spp_status.tx.capacity)
+    {
+        // Transfer fully handed over to the UART core buffer.
+        spp_status.tx.capacity = 0U;
+        spp_status.tx.cursor = 0U;
+    }
+}
+
+/**
  * @brief Recomputes the global bluetooth status from the current TX/RX tracker states.
  * Priority: unread RX data (NEW_DATA_AVAILABLE) over TX bytes still in the pipes (BUSY) over READY.
  * @note the BUSY status is informational: it says the driver is still draining previous TX bytes,
@@ -1402,12 +1427,9 @@ static void spp_refresh_status(void)
         // RX signal wins: the application must know data is waiting to be read.
         spp_status.status = BluetoothStatus::BLE_STATUS_NEW_DATA_AVAILABLE;
     }
-    else if((spp_status.tx.capacity > 0U)
-        || ((spp_status.tx.core_capacity > 0U)
-        && (Serial1.availableForWrite() < (int)spp_status.tx.core_capacity)))
+    else if(spp_status.tx.capacity > 0U)
     {
-        // No RX pending, but TX bytes are still in the pipes: either a transfer is being
-        // pumped (tx tracker armed), or the core UART TX buffer has not fully drained yet.
+        // No RX pending, but a TX transfer is still being pumped.
         spp_status.status = BluetoothStatus::BLE_STATUS_BUSY;
     }
     else
@@ -1463,11 +1485,6 @@ BluetoothError BluetoothSppDevice::init()
             DEBUG_LOG("[BT] Bluetooth available");
 
             spp_status.status = BluetoothStatus::BLE_STATUS_READY;
-
-            // Capture the core UART TX buffer capacity once (the line is empty right after
-            // init): availableForWrite() == core_capacity later means the last queued byte
-            // left the software side (hardware FIFO excepted).
-            spp_status.tx.core_capacity = (uint16_t)Serial1.availableForWrite();
         }
 
     }
@@ -1513,7 +1530,6 @@ BluetoothError BluetoothSppDevice::force_reboot()
     || (error == BluetoothError::BLE_ERROR_OVERFLOW))
     {
         spp_status.status = BluetoothStatus::BLE_STATUS_READY;
-        spp_status.tx.core_capacity = (uint16_t)Serial1.availableForWrite();
     }
 
     return error;
@@ -1589,35 +1605,14 @@ BluetoothError BluetoothSppDevice::send(const char* message, const uint16_t leng
     DEBUG_LOG(log_msg);
     #endif
 
-    // Copy data to tx buffer and reset the cursor.
+    // Copy data to tx buffer and reset the cursor, then try to hand it over to the UART right
+    // away. write() returns how many bytes the core TX buffer actually accepted; anything left
+    // over stays armed and is pumped by update() on subsequent calls.
     memcpy(spp_status.tx.buffer, message, length);
     spp_status.tx.capacity = length;
     spp_status.tx.cursor = 0;
 
-    // Fast path: the whole payload fits in the core TX buffer right now.
-    // Golden rule of non-blocking TX: never hand write() more bytes than availableForWrite().
-    int tx_free = Serial1.availableForWrite();
-
-    #ifdef LOG_DEBUG_MSG
-    snprintf(log_msg, DEBUG_LOG_BUF_SIZE*2, "[BT] available bytes to write: %d", tx_free);
-    DEBUG_LOG(log_msg);
-    #endif
-
-    if(tx_free >= (int)length)
-    {
-        uint16_t sent_bytes = (uint16_t)Serial1.write(spp_status.tx.buffer, length);
-        // Advance by what was actually accepted: on a partial write the transfer stays
-        // armed and update() pumps the rest — without this, already-sent bytes would
-        // be sent again.
-        spp_status.tx.cursor = sent_bytes;
-        if(sent_bytes == length)
-        {
-            // Transfer handed over to the hardware: the driver is free for the next one.
-            spp_status.tx.capacity = 0U;
-            spp_status.tx.cursor = 0U;
-        }
-    }
-    // else: transfer armed, update() will send it chunk by chunk as the core buffer drains.
+    spp_pump_tx();
 
     return BluetoothError::BLE_ERROR_OK;
 }
@@ -1629,43 +1624,10 @@ BluetoothError BluetoothSppDevice::update(void)
         return BluetoothError::BLE_ERROR_NOT_INITIALIZED;
     }
 
-    // --- TX pump: refill the core TX buffer as the hardware drains it on the wire ---
+    // --- TX pump: hand armed bytes over to the UART as its core buffer drains on the wire ---
     if(spp_status.tx.capacity > 0U)
     {
-
-        // DEBUG_LOG("[BT] Sending TX bytes ...");
-
-        uint16_t remaining = (uint16_t)(spp_status.tx.capacity - spp_status.tx.cursor);
-        int tx_free = Serial1.availableForWrite();
-
-        #ifdef LOG_DEBUG_MSG
-        char log_msg[DEBUG_LOG_BUF_SIZE] = {0};
-        #endif
-
-        if((tx_free > 0) && (remaining > 0U))
-        {
-
-            #ifdef LOG_DEBUG_MSG
-            snprintf(log_msg, DEBUG_LOG_BUF_SIZE, "[BT] Chunking data: %d bytes available", tx_free);
-            DEBUG_LOG(log_msg);
-            #endif
-
-            // Top up the core buffer with what fits right now.
-            uint16_t chunk = ((uint16_t)tx_free < remaining) ? (uint16_t)tx_free : remaining;
-            uint16_t sent_bytes = (uint16_t)Serial1.write(spp_status.tx.buffer + spp_status.tx.cursor, chunk);
-
-            // Advance by what was actually accepted, not by what was requested.
-            spp_status.tx.cursor += sent_bytes;
-        }
-
-        // All data has been sent
-        if(spp_status.tx.cursor >= spp_status.tx.capacity)
-        {
-            // Transfer fully handed over to the hardware: the driver is free for the next one.
-            // Note: the last bytes may still be draining on the wire (flush() would block).
-            spp_status.tx.capacity = 0U;
-            spp_status.tx.cursor = 0U;
-        }
+        spp_pump_tx();
     }
 
     // --- RX pump: drain the core RX buffer into the internal RX buffer ---
