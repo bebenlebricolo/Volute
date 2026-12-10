@@ -10,6 +10,7 @@
 #include "filters/sliding_window.h"
 #include "config.h"
 #include "protocol/commands.h"
+#include "protocol/line_reader.h"
 #include "bluetooth/bluetooth.h"
 
 #define MAX6675_MAX_CONVERSION_DELAY_MS (220U)
@@ -74,6 +75,9 @@ static uint16_t ring_buffer_index = 0; // local sample index in the context of t
 static SlidingWindow sliding_window_probe_1; // sliding window for probe 1
 static SlidingWindow sliding_window_probe_2; // sliding window for probe 2
 
+// Line reader handles
+static line_reader_handle_t bluetooth_reader;
+static line_reader_handle_t usb_reader;
 
 // Firmware configuration (smoothing window size, sensor refresh rate, logging rate,
 // working mode) lives in the config module: use config_get() to access it.
@@ -302,6 +306,11 @@ void setup() {
     {
         log_both("[BOOT] Pico thermocouple + Bluetooth logger ready", bt_spp);
     }
+
+    // Line reader handles
+    bool line_reader_ok = line_reader_register_handle(&bluetooth_reader);
+    line_reader_ok = line_reader_register_handle(&usb_reader);
+    (void) line_reader_ok;
 }
 
 uint16_t temp_sample_read_raw_data(uint16_t temp_probe_full_payload)
@@ -408,6 +417,29 @@ static void handle_bluetooth_rx_message(BluetoothSppDevice& bt_spp)
     while (bt_spp.get_status() == BluetoothStatus::BLE_STATUS_NEW_DATA_AVAILABLE)
     {
         BluetoothError read_error = bt_spp.read(bt_rx_buffer, sizeof(bt_rx_buffer) - 1, &written);
+
+        uint32_t line_reader_bytes_consumed = 0;
+        line_reader_error_t line_read_error = line_reader_read_buffer(bluetooth_reader, bt_rx_buffer, written, &line_reader_bytes_consumed);
+        if(line_read_error != LINE_READER_ERROR_OK && line_read_error != LINE_READER_ERROR_READ_OK_NO_EOL)
+        {
+            log_usb("[LOG] LineReader error! Whoops. " + static_cast<int>(line_read_error));
+        }
+        else
+        {
+            // Log the message back !
+            if(line_read_error == LINE_READER_ERROR_OK)
+            {
+                char * line = nullptr;
+                uint32_t line_length = 0;
+                line_reader_get_full_line(bluetooth_reader, &line, &line_length);
+                String message = "[LOG] LineReader received a full line : \"";
+                message += line;
+                message += "\"";
+                log_usb( message);
+                line_reader_clear(bluetooth_reader);
+            }
+        }
+
         if ((read_error != BluetoothError::BLE_ERROR_OK) || (written == 0))
         {
             break;
@@ -594,6 +626,7 @@ static void handle_button()
 
 void loop()
 {
+
     BluetoothError bt_error = bt_spp.update();
     (void) bt_error;
 
@@ -602,6 +635,7 @@ void loop()
 
     // --- temperature sampling at 4 Hz (max rate of the MAX6675) ---
     read_temperature_sensors();
+
 
     // --- push button: short press = event, long press (2 s) = reboot ---
     handle_button();

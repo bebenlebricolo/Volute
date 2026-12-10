@@ -24,12 +24,12 @@ static bool instance_valid(const line_reader_handle_t handle)
     return (handle < LINE_READER_MAX_INSTANCES) && instances[handle].used;
 }
 
-static void reset_state(line_reader_state_t * const r)
+static void reset_state(line_reader_state_t * const reader)
 {
-    r->line_length = 0U;
-    r->pending_cr = false;
-    r->discarding = false;
-    r->line[0] = '\0';
+    reader->line_length = 0U;
+    reader->pending_cr = false;
+    reader->discarding = false;
+    reader->line[0] = '\0';
 }
 
 bool line_reader_register_handle(line_reader_handle_t * handle)
@@ -69,90 +69,93 @@ line_reader_error_t line_reader_read_buffer(const line_reader_handle_t handle, c
     {
         return LINE_READER_ERROR_INSTANCE_NOT_FOUND;
     }
+
     if((NULL == consumed) || ((NULL == buffer) && (buffer_length > 0U)))
     {
         return LINE_READER_ERROR_NULL_POINTER;
     }
 
-    line_reader_state_t * const r = &instances[handle];
+    line_reader_state_t * const reader = &instances[handle];
     uint32_t i = 0U;
 
+    // Consume data byte by byte
     while(i < buffer_length)
     {
-        const char c = buffer[i];
+        const char current = buffer[i];
 
-        if(r->discarding)
+        // Dropping mode -> everything goes down the sink!
+        if(reader->discarding)
         {
             // Resync mode: drop everything until the next '\n' (inclusive).
-            if('\n' == c)
+            if('\n' == current)
             {
-                r->discarding = false;
+                reader->discarding = false;
             }
             i++;
             continue;
         }
 
-        if('\n' == c)
+        if('\n' == current)
         {
             // A pending '\r' right before the '\n' is swallowed (CRLF terminals).
-            r->pending_cr = false;
-            r->line[r->line_length] = '\0';
+            reader->pending_cr = false;
+            reader->line[reader->line_length] = '\0';
             *consumed = i + 1U;
             return LINE_READER_ERROR_OK;
         }
 
         // Reserved binary-frame magic or embedded NUL: invalid line.
-        if(((uint8_t)c >= 0x80U) || ('\0' == c))
+        if(((uint8_t)current >= 0x80U) || ('\0' == current))
         {
-            r->discarding = true;
-            r->line_length = 0U;
-            r->line[0] = '\0';
-            r->pending_cr = false;
+            reader->discarding = true;
+            reader->line_length = 0U;
+            reader->line[0] = '\0';
+            reader->pending_cr = false;
             *consumed = i + 1U;
             return LINE_READER_ERROR_INVALID;
         }
 
-        if('\r' == c)
+        if('\r' == current)
         {
             // Tentatively accept: valid only if the next byte is the terminating '\n'.
-            if(r->pending_cr)
+            if(reader->pending_cr)
             {
                 // Two '\r' in a row: the first one was isolated.
-                r->discarding = true;
-                r->line_length = 0U;
-                r->line[0] = '\0';
-                r->pending_cr = false;
+                reader->discarding = true;
+                reader->line_length = 0U;
+                reader->line[0] = '\0';
+                reader->pending_cr = false;
                 *consumed = i + 1U;
                 return LINE_READER_ERROR_INVALID;
             }
-            r->pending_cr = true;
+            reader->pending_cr = true;
             i++;
             continue;
         }
 
         // Any other byte after a '\r' means that '\r' was isolated: forbidden in the protocol layer.
-        if(r->pending_cr)
+        if(reader->pending_cr)
         {
-            r->discarding = true;
-            r->line_length = 0U;
-            r->line[0] = '\0';
-            r->pending_cr = false;
+            reader->discarding = true;
+            reader->line_length = 0U;
+            reader->line[0] = '\0';
+            reader->pending_cr = false;
             *consumed = i + 1U;
             return LINE_READER_ERROR_INVALID;
         }
 
         // Frame cap: an overlong line is discarded, never truncated.
-        if(r->line_length >= LINE_READER_MAX_LINE_LENGTH)
+        if(reader->line_length >= LINE_READER_MAX_LINE_LENGTH)
         {
-            r->discarding = true;
-            r->line_length = 0U;
-            r->line[0] = '\0';
+            reader->discarding = true;
+            reader->line_length = 0U;
+            reader->line[0] = '\0';
             *consumed = i + 1U;
             return LINE_READER_ERROR_TOO_LONG;
         }
 
-        r->line[r->line_length] = c;
-        r->line_length++;
+        reader->line[reader->line_length] = current;
+        reader->line_length++;
         i++;
     }
 
