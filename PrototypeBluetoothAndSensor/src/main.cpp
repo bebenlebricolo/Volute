@@ -13,6 +13,8 @@
 #include "protocol/line_reader.h"
 #include "bluetooth/bluetooth.h"
 
+#include "tools/debug_line_reader.h"
+
 #define MAX6675_MAX_CONVERSION_DELAY_MS (220U)
 
 #define BT_APP_RX_BUFFER_SIZE (128U)
@@ -287,6 +289,12 @@ void setup() {
 
     init_usb_serial_logging();
 
+    // We have to offload the print method through a custom lambda to avoid the "Error: a pointer to a bound function may only be used to call the function"
+    debug_reader_config_t debug_reader_config;
+    debug_reader_config.print   = [](const char* s) -> size_t { return Serial.print(s); };
+    debug_reader_config.println = [](const char* s) -> size_t { return Serial.println(s); };
+    debug_line_reader_init(&debug_reader_config);
+
     spi_bus.begin();
 
     // HC-06 on Serial1 at its standard baud. AT config is attempted at every boot;
@@ -387,9 +395,6 @@ void log_sensor_status(uint16_t sensor_payload, uint8_t index)
 */
 static void handle_bluetooth_rx_message(BluetoothSppDevice& bt_spp)
 {
-    static char full_bt_received_message[BT_APP_RX_BUFFER_SIZE] = {0};
-    static uint8_t read_bytes = 0;
-    static uint16_t total_bt_received_bytes = 0;
     static bool bt_is_reading = false;
 
     BluetoothStatus current_bt_status = bt_spp.get_status();
@@ -401,8 +406,6 @@ static void handle_bluetooth_rx_message(BluetoothSppDevice& bt_spp)
     // Switch the reading mode
     if (bt_is_reading == false)
     {
-        total_bt_received_bytes = 0;
-        read_bytes = 0;
         Serial.println("[BT RX] new message received !");
         bt_is_reading = true;
     }
@@ -414,9 +417,16 @@ static void handle_bluetooth_rx_message(BluetoothSppDevice& bt_spp)
     // Note: read() clears NEW_DATA_AVAILABLE once all pending bytes are consumed, so this
     // loop typically runs one iteration per call; remaining bytes stay in the SPP driver
     // and are picked up on the next loop() pass.
-    while (bt_spp.get_status() == BluetoothStatus::BLE_STATUS_NEW_DATA_AVAILABLE)
+    if(bt_spp.get_status() == BluetoothStatus::BLE_STATUS_NEW_DATA_AVAILABLE)
     {
-        BluetoothError read_error = bt_spp.read(bt_rx_buffer, sizeof(bt_rx_buffer) - 1, &written);
+        BluetoothError read_error = bt_spp.read(bt_rx_buffer, BT_APP_RX_BUFFER_SIZE - 1, &written);
+
+        debug_reader_error_t dbg_read_error = debug_line_reader_read_buffer(bt_rx_buffer, written);
+        if(dbg_read_error == DEBUG_READER_ERROR_OK)
+        {
+            // Only reset the reading mode when a new line has been detected
+            bt_is_reading = false;
+        }
 
         uint32_t line_reader_bytes_consumed = 0;
         line_reader_error_t line_read_error = line_reader_read_buffer(bluetooth_reader, bt_rx_buffer, written, &line_reader_bytes_consumed);
@@ -440,62 +450,10 @@ static void handle_bluetooth_rx_message(BluetoothSppDevice& bt_spp)
             }
         }
 
-        if ((read_error != BluetoothError::BLE_ERROR_OK) || (written == 0))
+        if ((read_error != BluetoothError::BLE_ERROR_OK)
+        || (written == 0))
         {
-            break;
-        }
-
-        total_bt_received_bytes += written;
-
-        // Look for a line terminator within the `written` bytes.
-        // Accept '\n' alone (most phone terminals send just LF) or "\r\n".
-        // Manual scan: safe with embedded \0.
-        char* found_line_termination = NULL;
-        for (uint16_t i = 0; i < written; i++)
-        {
-            if (bt_rx_buffer[i] == '\n')
-            {
-                found_line_termination = &bt_rx_buffer[i];
-                // If preceded by '\r', exclude it from the payload
-                if (i > 0 && bt_rx_buffer[i - 1] == '\r')
-                {
-                    found_line_termination = &bt_rx_buffer[i - 1];
-                }
-                break;
-            }
-        }
-
-        // Copy up to the terminator (or the whole chunk if none found)
-        uint16_t to_copy = found_line_termination ? (uint16_t)(found_line_termination - bt_rx_buffer) : written;
-        uint16_t remaining_capacity = BT_APP_RX_BUFFER_SIZE - read_bytes - 1; // leave room for the terminating \0
-        if (to_copy > remaining_capacity)
-        {
-            to_copy = remaining_capacity;
-        }
-
-        memcpy(full_bt_received_message + read_bytes, bt_rx_buffer, to_copy);
-        read_bytes += to_copy;
-        full_bt_received_message[read_bytes] = '\0';
-
-        // End of message: log it and reset cursors. Remaining bytes (if any) stay in the
-        // SPP RX buffer and will be picked up on the next loop iteration.
-        if (found_line_termination)
-        {
-            bt_is_reading = false;
-            Serial.print(full_bt_received_message);
-            Serial.println("");
-            memset(full_bt_received_message, 0, BT_APP_RX_BUFFER_SIZE);
-            read_bytes = 0;
-            break;
-        }
-
-        // Buffer full without a terminator: log what we have and reset.
-        if (read_bytes >= BT_APP_RX_BUFFER_SIZE - 1)
-        {
-            Serial.print(full_bt_received_message);
-            memset(full_bt_received_message, 0, BT_APP_RX_BUFFER_SIZE);
-            read_bytes = 0;
-            break;
+            // Stop parsing ?
         }
     }
 }
