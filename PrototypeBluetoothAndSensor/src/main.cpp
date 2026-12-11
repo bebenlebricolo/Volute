@@ -19,10 +19,11 @@
 
 #define BT_APP_RX_BUFFER_SIZE (128U)
 
+// Regular log sizes, used for USB logging and general monitoring
 #define LOG_BUF_SIZE (64U)
 
-// Regular log sizes, used for USB logging and general monitoring
-#define MAX_LOG_LENGTH (64U)
+// Used to dump command received by the any of the transport layers, targeting the communication protocol
+#define LOG_PROTOCOL_CMD_BUF (256U)
 #define LOG_DATA 1
 
 // ---------------------------------------------------------------------------
@@ -241,18 +242,18 @@ static bool init_bluetooth()
     BluetoothError error = bt_spp.init();
     if (error != BluetoothError::BLE_ERROR_OK)
     {
-        char message[MAX_LOG_LENGTH] = {0};
+        char message[LOG_BUF_SIZE] = {0};
         const char* error_string = nullptr;
 
         bool convert = bluetooth_error_to_string(error, &error_string);
         if(!convert)
         {
-            snprintf(message, MAX_LOG_LENGTH, "[BT] unsupported error: %d", static_cast<int>(error));
+            snprintf(message, LOG_BUF_SIZE, "[BT] unsupported error: %d", static_cast<int>(error));
             log_usb(message);
         }
         else
         {
-            snprintf(message, MAX_LOG_LENGTH, "[BT] init error: %s", error_string);
+            snprintf(message, LOG_BUF_SIZE, "[BT] init error: %s", error_string);
             log_usb(message);
         }
 
@@ -293,6 +294,7 @@ void setup() {
     debug_reader_config_t debug_reader_config;
     debug_reader_config.print   = [](const char* s) -> size_t { return Serial.print(s); };
     debug_reader_config.println = [](const char* s) -> size_t { return Serial.println(s); };
+    debug_reader_config.write = [](const char* s, size_t length) -> size_t { return Serial.write(s, length); };
     debug_line_reader_init(&debug_reader_config);
 
     spi_bus.begin();
@@ -363,16 +365,16 @@ bool read_temperature_sample_from_sensor(uint16_t sensor_payload, TemperatureSam
 
 void log_sensor_status(uint16_t sensor_payload, uint8_t index)
 {
-    char msg[MAX_LOG_LENGTH] = {0};
+    char msg[LOG_BUF_SIZE] = {0};
     TemperatureSensorStatus status = get_temp_sensor_status(sensor_payload);
     switch(status)
     {
         case TemperatureSensorStatus::TSENSOR_STATUS_PROBE_DISCONNECTED:
-            snprintf(msg, MAX_LOG_LENGTH, "[LOG] TEMP%d: probe is disconnected", index);
+            snprintf(msg, LOG_BUF_SIZE, "[LOG] TEMP%d: probe is disconnected", index);
             log_usb(msg);
             break;
         case TemperatureSensorStatus::TSENSOR_STATUS_SENSOR_DISCONNECTED:
-            snprintf(msg, MAX_LOG_LENGTH, "[LOG] TEMP%d: cannot reach sensor board", index);
+            snprintf(msg, LOG_BUF_SIZE, "[LOG] TEMP%d: cannot reach sensor board", index);
             log_usb(msg);
             break;
 
@@ -421,39 +423,33 @@ static void handle_bluetooth_rx_message(BluetoothSppDevice& bt_spp)
     {
         BluetoothError read_error = bt_spp.read(bt_rx_buffer, BT_APP_RX_BUFFER_SIZE - 1, &written);
 
-        debug_reader_error_t dbg_read_error = debug_line_reader_read_buffer(bt_rx_buffer, written);
-        if(dbg_read_error == DEBUG_READER_ERROR_OK)
+        if((read_error == BluetoothError::BLE_ERROR_OK) && (written > 0))
         {
-            // Only reset the reading mode when a new line has been detected
-            bt_is_reading = false;
-        }
+            // Debug reader consumes everything you give it and automatically
+            // spits out data to Serial.write().
+            // End of messages are detected with '\0' or 0x03 (EndOfText) and replaced by '\n' characters (will write a new line anyway.)
+            debug_reader_error_t dbg_status = debug_line_reader_read_buffer(bt_rx_buffer, written);
+            (void) dbg_status;
 
-        uint32_t line_reader_bytes_consumed = 0;
-        line_reader_error_t line_read_error = line_reader_read_buffer(bluetooth_reader, bt_rx_buffer, written, &line_reader_bytes_consumed);
-        if(line_read_error != LINE_READER_ERROR_OK && line_read_error != LINE_READER_ERROR_READ_OK_NO_EOL)
-        {
-            log_usb("[LOG] LineReader error! Whoops. " + static_cast<int>(line_read_error));
-        }
-        else
-        {
-            // Log the message back !
-            if(line_read_error == LINE_READER_ERROR_OK)
+            // Protocol reader: feed the chunk once. At most one command comes out per call
+            // (one command at a time, HTTP-like); bytes chained after its '\n' are dropped.
+            line_reader_error_t line_status = line_reader_read_buffer(bluetooth_reader, bt_rx_buffer, written);
+            if(line_status == LINE_READER_ERROR_OK)
             {
                 char * line = nullptr;
                 uint32_t line_length = 0;
+                // get_full_line siphons the command and resets the reader (no separate clear).
                 line_reader_get_full_line(bluetooth_reader, &line, &line_length);
-                String message = "[LOG] LineReader received a full line : \"";
-                message += line;
-                message += "\"";
-                log_usb( message);
-                line_reader_clear(bluetooth_reader);
+                char msg[LOG_PROTOCOL_CMD_BUF] = {0};
+                snprintf(msg, sizeof(msg), "[LOG] LineReader received a full line : \"%s\"", line);
+                log_usb(msg);
             }
-        }
-
-        if ((read_error != BluetoothError::BLE_ERROR_OK)
-        || (written == 0))
-        {
-            // Stop parsing ?
+            else if(line_status != LINE_READER_ERROR_READ_OK_NO_EOL)
+            {
+                char msg[LOG_BUF_SIZE] = {0};
+                snprintf(msg, sizeof(msg), "[LOG] LineReader error! %d", static_cast<int>(line_status));
+                log_usb(msg);
+            }
         }
     }
 }
@@ -497,10 +493,10 @@ static void read_temperature_sensors()
     else
     {
         // Log temperature, for debugging purposes
-        char msg[MAX_LOG_LENGTH] = {0};
+        char msg[LOG_BUF_SIZE] = {0};
         uint16_t whole_part = ring_sample.probe_1.corrected / 10U;
         uint16_t tenth_part = ring_sample.probe_1.corrected % 10U;
-        snprintf(msg, MAX_LOG_LENGTH, "[LOG] TEMP%d: %d.%d°C", 1, whole_part, tenth_part);
+        snprintf(msg, LOG_BUF_SIZE, "[LOG] TEMP%d: %d.%d°C", 1, whole_part, tenth_part);
         log_both(msg, bt_spp);
     }
     #endif
@@ -514,10 +510,10 @@ static void read_temperature_sensors()
     else
     {
         // Log temperature, for debugging purposes
-        char msg[MAX_LOG_LENGTH] = {0};
+        char msg[LOG_BUF_SIZE] = {0};
         uint16_t whole_part = ring_sample.probe_2.corrected / 10U;
         uint16_t tenth_part = ring_sample.probe_2.corrected % 10U;
-        snprintf(msg, MAX_LOG_LENGTH, "[LOG] TEMP%d: %d.%d°C", 2, whole_part, tenth_part);
+        snprintf(msg, LOG_BUF_SIZE, "[LOG] TEMP%d: %d.%d°C", 2, whole_part, tenth_part);
         log_both(msg, bt_spp);
     }
     #endif

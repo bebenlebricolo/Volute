@@ -72,7 +72,7 @@ Rules enforced by the reader (the wire-level frame limits live in
   an overlong line is never truncated into a "valid" one.
 * **Delivered line:** content without the trailing `'\n'`, NUL-terminated at
   `buffer[length] == '\0'` (the parser checks this). Lines containing an embedded `'\0'`,
-  or whose first byte is `>= 0x80` (reserved binary-frame magic), are discarded.
+  or any byte `>= 0x80` (reserved binary-frame magic), are discarded.
 * **Buffer ownership:** the parser splits the line **in place** (every top-level `|` becomes
   a `'\0'`), so the reader's buffer is consumed by the parse: do not reuse it before dispatch
   is done, and do not log the request after parsing without copying it. The response goes
@@ -83,42 +83,39 @@ Rules enforced by the reader (the wire-level frame limits live in
   the next `'\n'`. A *structurally valid* frame is always answered — worst case
   `ERR|<NAME>|<SEQ>|UNKNOWN_CMD` from the dispatcher.
 * **Chunking:** one RX chunk (UART read, GATT notification) may contain zero, one or several
-  lines, and one line may span several chunks. The reader accumulates bytes until `'\n'` and
-  reports at most one completed line per call; the `consumed` out-param tells how many input
-  bytes were used, so the caller re-feeds the remainder (`buffer + consumed`) for the next
-  line.
+  lines, and one line may span several chunks. The reader owns ALL the reassembly memory (a
+  per-instance ring buffer, same two-cursor + capacity scheme as `tools/debug_line_reader.c`),
+  so the caller feeds each whole chunk exactly once — no `consumed` counter, no poll, no chunk
+  bookkeeping on the caller side. **One command at a time** (HTTP-like): a call reports at
+  most one completed line; bytes chained after its `'\n'` are dropped, not buffered.
 * **No dynamic allocation, no ISR/RTOS context:** state lives in a static struct, called
   from the cooperative main loop only.
 
 Typical wiring per transport (API as declared in `line_reader.h`):
 
 ```c
-static const uint8_t reader_id = line_reader_register_handle();  // one per transport
+line_reader_handle_t reader_id;
+line_reader_register_handle(&reader_id);   // one per transport
 
 while (transport_has_bytes()) {
-    uint16_t n = transport_read(chunk, sizeof(chunk));
-    uint32_t off = 0;
-    while (off < n) {
-        uint32_t consumed = 0;
-        line_reader_error_t st = line_reader_read_buffer(reader_id, chunk + off, n - off, &consumed);
-        off += consumed;
-        if (st == LINE_READER_ERROR_OK) {
-            char* line; uint32_t line_length;
-            line_reader_get_full_line(reader_id, &line, &line_length);  // NUL-terminated at line[line_length]
-            CommandMessage_t request;
-            if (command_parser_parse_message(line, line_length, &request)) {
-                char out_line[COMMAND_DISPATCHER_PAYLOAD_SIZE + 64];
-                uint32_t out_len = command_dispatcher_dispatch(&request, out_line, sizeof(out_line));
-                if (out_len > 0) {
-                    transport_send(out_line, out_len);   // same transport, trailing '\n' included
-                }
+    uint16_t n = transport_read(chunk, sizeof(chunk));   // one chunk, fed exactly once
+    line_reader_error_t st = line_reader_read_buffer(reader_id, chunk, n);
+    if (st == LINE_READER_ERROR_OK) {
+        char* line; uint32_t line_length;
+        // get_full_line siphons the command and resets the reader (drain automatique, no separate clear)
+        line_reader_get_full_line(reader_id, &line, &line_length);  // NUL-terminated at line[line_length]
+        CommandMessage_t request;
+        if (command_parser_parse_message(line, line_length, &request)) {
+            char out_line[COMMAND_DISPATCHER_PAYLOAD_SIZE + 64];
+            uint32_t out_len = command_dispatcher_dispatch(&request, out_line, sizeof(out_line));
+            if (out_len > 0) {
+                transport_send(out_line, out_len);   // same transport, trailing '\n' included
             }
-            // else: malformed frame, silently discarded
-            line_reader_clear(reader_id);        // the parser split the line in place
         }
-        // LINE_READER_ERROR_READ_OK_NO_EOL: keep accumulating on the next chunk.
-        // LINE_READER_ERROR_TOO_LONG / INVALID: line already discarded, stream resyncs on next '\n'.
+        // else: malformed frame, silently discarded
     }
+    // LINE_READER_ERROR_READ_OK_NO_EOL: keep accumulating on the next chunk.
+    // LINE_READER_ERROR_TOO_LONG / INVALID: line already discarded, stream resyncs on next '\n'.
 }
 ```
 

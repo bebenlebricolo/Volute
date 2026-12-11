@@ -16,7 +16,7 @@ extern "C" {
  *
  * Instances live in a static pool inside line_reader.c (AvrAsyncCore i2c-style handle
  * pattern): the caller only holds a line_reader_handle_t obtained from line_reader_register_handle().
- * The internal state (line buffer, resync flags) never leaves the .c file.
+ * The internal state (ring buffer, resync flags) never leaves the .c file.
  */
 
 /**
@@ -73,51 +73,57 @@ bool line_reader_register_handle(line_reader_handle_t * handle);
 void line_reader_release_handle(const line_reader_handle_t handle);
 
 /**
- * @brief Reads bytes from RX data and accumulates data into the instance's internal line buffer.
- * Input data will be screened to find the \n character (signals the end of the line).
- * '\r\n' line termination are tolerated ('\r' will be swallowed).
- * Note that an isolated '\r' character is considered invalid and will fail to parse (on purpose, this character is forbidden in the protocol layer).
+ * @brief Reads bytes from RX data and accumulates them into the instance's internal ring buffer
+ * until a complete command is reassembled.
  *
- * One call reports at most one completed line: *consumed tells how many input bytes were used
- * (up to and including the terminating '\n' on LINE_READER_ERROR_OK). If the input chunk
- * holds several lines, the caller re-feeds the remaining bytes from buffer + *consumed.
+ * The reader owns all the reassembly memory (ring buffer inside the .c, same two-cursor +
+ * capacity scheme as tools/debug_line_reader.c): the caller just feeds each received chunk
+ * exactly once — no consumed counter, no poll, no chunk bookkeeping on the client side.
+ *
+ * Input data is screened to find the '\n' character (signals the end of the command).
+ * '\r\n' line termination is tolerated ('\r' right before the '\n' is swallowed, even when it
+ * arrived in a previous chunk). An isolated '\r' character is considered invalid (on purpose,
+ * this character is forbidden in the protocol layer).
+ *
+ * One command at a time (HTTP-like): a call reports at most one completed command, and any
+ * bytes chained after its terminating '\n' are dropped, not buffered. The completed command
+ * is held in the ring until line_reader_get_full_line() siphons it (and resets the reader).
+ * A command may span several chunks: partial data stays in the ring between calls.
  *
  * The delivered line is NUL-terminated (line[line_length] == '\0'), as expected by
  * command_parser_parse_message(). Empty lines are reported as LINE_READER_ERROR_OK with
  * line_length == 0; the parser rejects them, so the caller simply discards them.
  *
  * @param[in]  handle        : reader instance handle (from line_reader_register_handle)
- * @param[in]  buffer        : received buffer (can be a partial unterminated buffer)
- * @param[in]  buffer_length : received buffer length
- * @param[out] consumed      : number of input bytes consumed by this call
+ * @param[in]  buffer        : received chunk (can be partial / contain several commands)
+ * @param[in]  buffer_length : received chunk length
  * @return line_reader_error_t:
  *  - LINE_READER_ERROR_OK            : a line termination character was found (internal line buffer is ready to be read)
- *  - LINE_READER_ERROR_READ_OK_NO_EOL: buffer was accepted but no line termination character was found yet.
- *  - LINE_READER_ERROR_TOO_LONG      : internal line length would exceed LINE_READER_MAX_LINE_LENGTH: the line is discarded and the reader keeps discarding until the next '\n' (resync), the line is never truncated.
+ *  - LINE_READER_ERROR_READ_OK_NO_EOL: chunk was accepted but no line termination character was found yet (keep feeding chunks)
+ *  - LINE_READER_ERROR_TOO_LONG      : the reassembled command would exceed LINE_READER_MAX_LINE_LENGTH: it is discarded and the reader keeps discarding until the next '\n' (resync), the line is never truncated.
  *  - LINE_READER_ERROR_INVALID       : invalid character (byte >= 0x80, embedded '\0', isolated '\r'); same discard + resync as TOO_LONG
- *  - LINE_READER_ERROR_NULL_POINTER  : consumed is NULL, or buffer is NULL while buffer_length > 0
+ *  - LINE_READER_ERROR_NULL_POINTER  : buffer is NULL
  *  - LINE_READER_ERROR_INSTANCE_NOT_FOUND : bad handle
  */
-line_reader_error_t line_reader_read_buffer(const line_reader_handle_t handle, const char * const buffer, uint32_t buffer_length, uint32_t * const consumed);
+line_reader_error_t line_reader_read_buffer(const line_reader_handle_t handle, const char * const buffer, uint32_t buffer_length);
 
 /**
- * @brief retrieves the internal line buffer after a complete line was found.
- * @note only meaningful after a LINE_READER_ERROR_OK return; the buffer stays valid until
- *  line_reader_clear() or the next line_reader_read_buffer() call on the same instance.
+ * @brief Siphons the complete line out of the internal ring buffer and resets the reader.
+ *
+ * This is where the clean happens: the command is copied from the internal ring into the
+ * instance's line buffer and the ring is fully reset (drain automatique — one command at a
+ * time, chained commands are invalid by construction). No separate clear call is needed.
+ *
+ * @note only meaningful after a LINE_READER_ERROR_OK return from line_reader_read_buffer().
+ *  The returned pointer stays valid until the next line_reader_get_full_line() call that
+ *  siphons a new command (or until line_reader_release_handle()).
  * @param[in]  handle      : reader instance handle
  * @param[out] line        : internal line buffer (read-write) -> this buffer will usually be modified in place by the command_parser.
  * @param[out] line_length : internal line length (<= LINE_READER_MAX_LINE_LENGTH); the line is NUL-terminated at line[*line_length]
- * @return LINE_READER_ERROR_OK, or INSTANCE_NOT_FOUND / NULL_POINTER on bad arguments
+ * @return LINE_READER_ERROR_OK, LINE_READER_ERROR_UNKNOWN if no complete line is pending,
+ *  or INSTANCE_NOT_FOUND / NULL_POINTER on bad arguments
  */
 line_reader_error_t line_reader_get_full_line(const line_reader_handle_t handle, char ** line, uint32_t * const line_length);
-
-/**
- * @brief Clears internal line buffer.
- * Call once the line retrieved by line_reader_get_full_line() has been parsed and dispatched.
- * @param[in] handle : reader instance handle
- * @return LINE_READER_ERROR_OK, or INSTANCE_NOT_FOUND on bad handle
- */
-line_reader_error_t line_reader_clear(const line_reader_handle_t handle);
 
 #ifdef __cplusplus
 }
