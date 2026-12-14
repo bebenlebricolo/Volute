@@ -24292,7 +24292,7 @@
 				)
 			)
 		)
-		(property "Value" "4.7k"
+		(property "Value" "470"
 			(at 5.08 2.37 90)
 			(layer "F.Fab")
 			(uuid "0e6a85ce-0b17-4e2d-976c-e3c7715c3ec1")
