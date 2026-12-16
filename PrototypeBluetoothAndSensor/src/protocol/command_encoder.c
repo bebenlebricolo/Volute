@@ -74,7 +74,7 @@ bool command_encoder_write_response(const response_message_t* const response,
     // The payload is a length-delimited view (may not be NUL-terminated): bound it with %.*s.
     const int written = snprintf(out_line,
                                  out_capacity,
-                                 "%s|%s|%lu|%.*s\n",
+                                 "%s|%s|%" PRIu32 "|%.*s\n",
                                  verb,
                                  response->header.command_name,
                                  response->header.request_id,
@@ -123,7 +123,7 @@ bool command_encoder_write_error(const error_message_t* const error, char* const
         return false;
     }
 
-    const int written = snprintf(out_line, out_capacity, "%s|%s|%lu|%s\n", verb, error->header.command_name, error->header.request_id, error_name);
+    const int written = snprintf(out_line, out_capacity, "%s|%s|%" PRIu32 "|%s\n", verb, error->header.command_name, error->header.request_id, error_name);
 
     if((written < 0) || ((uint32_t)written >= out_capacity))
     {
