@@ -1,0 +1,51 @@
+# Volute — PrototypeBluetoothAndSensor style
+# Base: canonical .clang-format from NanoFridgeThermostat/Firmware (shared house style).
+# "Volute override" comments mark the deltas justified by the actual Volute C code.
+BasedOnStyle: LLVM
+IndentWidth: 4
+UseTab: Never
+IndentCaseLabels: true
+
+BraceWrapping:
+  AfterEnum: true
+  AfterStruct: true
+  AfterFunction: true
+  AfterNamespace: true
+  AfterClass: true
+  AfterUnion: true
+  BeforeElse: true
+  AfterExternBlock: false
+  AfterControlStatement: Always
+  SplitEmptyFunction: true
+  # Volute override: case blocks open their brace on its own line (case X:\n{)
+  AfterCaseLabel: true
+
+AllowShortFunctionsOnASingleLine: Empty
+
+BreakBeforeBraces: Custom
+AlignEscapedNewlines: Right
+AlignTrailingComments: Always
+AlignConsecutiveDeclarations: true
+# Volute override: assignments are NOT column-aligned in the Volute C code
+AlignConsecutiveAssignments: false
+
+BreakBeforeBinaryOperators: NonAssignment
+ColumnLimit: 150
+ReflowComments: true
+PenaltyBreakComment: 0
+ExperimentalAutoDetectBinPacking: false
+AllowAllParametersOfDeclarationOnNextLine: false
+
+# Volute override: the Volute C code wraps one argument per line when a call breaks
+BinPackParameters: false
+BinPackArguments: false
+AllowAllArgumentsOnNextLine: false
+AlignAfterOpenBracket: Align
+PointerAlignment: Left
+
+# Volute override: no space before parens in the Volute C code (if(...), foo(...))
+SpaceBeforeParens: Never
+
+# For C++ only
+AccessModifierOffset: -4
+IndentAccessModifiers: false
