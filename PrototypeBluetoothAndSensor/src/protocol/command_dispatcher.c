@@ -6,7 +6,7 @@
 
 #include "stddef.h"
 
-// The static handler mapping (CommandHandler_Table) is application-layer knowledge:
+// The static handler mapping (command_handler_table) is application-layer knowledge:
 // it lives in handlers/command_handlers.{h,cpp}. The dispatcher only references it
 // here and knows nothing about the handlers' dependencies.
 
@@ -25,11 +25,11 @@ static char payload_scratch[COMMAND_DISPATCHER_PAYLOAD_SIZE];
  */
 static uint32_t write_error_frame(const char* command_name,
                                   const uint32_t request_id,
-                                  const CommandError_t error,
+                                  const command_error_t error,
                                   char* const out_line,
                                   const uint32_t out_capacity)
 {
-    ErrorMessage_t message = {0};
+    error_message_t message = {0};
     message.header.type = MESSAGE_TYPE_ERROR;
     message.header.command_name = command_name;
     message.header.request_id = request_id;
@@ -44,7 +44,7 @@ static uint32_t write_error_frame(const char* command_name,
     return line_length;
 }
 
-uint32_t command_dispatcher_dispatch(CommandMessage_t* request,
+uint32_t command_dispatcher_dispatch(command_message_t* request,
                                      char* out_line,
                                      uint32_t out_capacity)
 {
@@ -57,10 +57,10 @@ uint32_t command_dispatcher_dispatch(CommandMessage_t* request,
     {
         case MESSAGE_TYPE_COMMAND:
         {
-            const Command_t command = command_resolver_decode_command(request->header.command_name);
+            const command_t command = command_resolver_decode_command(request->header.command_name);
 
             // Unknown wire name: the frame is valid, the command is not.
-            if(COMMAND_UNKNOWN == command)
+            if(CMD_UNKNOWN == command)
             {
                 return write_error_frame(request->header.command_name,
                                          request->header.request_id,
@@ -70,7 +70,7 @@ uint32_t command_dispatcher_dispatch(CommandMessage_t* request,
             }
 
             // Known command, no handler yet: firmware work in progress.
-            if(CommandHandler_Table[command] == NULL)
+            if(command_handler_table[command] == NULL)
             {
                 return write_error_frame(request->header.command_name,
                                          request->header.request_id,
@@ -80,7 +80,7 @@ uint32_t command_dispatcher_dispatch(CommandMessage_t* request,
             }
 
             uint16_t payload_length = 0U;
-            const CommandError_t error = CommandHandler_Table[command](request,
+            const command_error_t error = command_handler_table[command](request,
                                                            payload_scratch,
                                                            (uint16_t)sizeof(payload_scratch),
                                                            &payload_length);
@@ -95,7 +95,7 @@ uint32_t command_dispatcher_dispatch(CommandMessage_t* request,
             }
 
             // Success: embed the payload view in the OK frame.
-            ResponseMessage_t response = {0};
+            response_message_t response = {0};
             response.header.type = MESSAGE_TYPE_OK;
             response.header.command_name = request->header.command_name;
             response.header.request_id = request->header.request_id;

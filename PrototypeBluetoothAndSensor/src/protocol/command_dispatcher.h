@@ -33,9 +33,9 @@ extern "C" {
  * @param[in] payload_capacity scratch buffer capacity
  * @param[out] payload_length how many bytes the handler wrote in the payload buffer
  * @return ERR_OK on success (the payload is embedded in the OK frame), any other
- *  CommandError_t otherwise (the dispatcher encodes the ERR frame).
+ *  command_error_t otherwise (the dispatcher encodes the ERR frame).
  */
-typedef CommandError_t (*CommandHandlerFn_t)(const CommandMessage_t* request,
+typedef command_error_t (*command_handler_fn_t)(const command_message_t* request,
                                              char* payload,
                                              uint16_t payload_capacity,
                                              uint16_t* payload_length);
@@ -47,7 +47,7 @@ typedef CommandError_t (*CommandHandlerFn_t)(const CommandMessage_t* request,
  *  - unknown wire name           → ERR|<NAME>|<SEQ>|UNKNOWN_CMD (the frame is valid, the
  *    command is not)
  *  - known command, no handler   → ERR|<NAME>|<SEQ>|NOT_IMPLEMENTED (the static handler
- *    table, CommandHandler_Table in handlers/command_handlers.{h,cpp}, is the
+ *    table, command_handler_table in handlers/command_handlers.{h,cpp}, is the
  *    execution-side source of truth)
  *  - handler error              → ERR|<NAME>|<SEQ>|<CODE> (the handler's own code)
  *  - handler success            → OK|<NAME>|<SEQ>|<PAYLOAD>
@@ -62,7 +62,7 @@ typedef CommandError_t (*CommandHandlerFn_t)(const CommandMessage_t* request,
  *  drops the request: the parser guarantees that malformed frames never reach this
  *  function, so a real request never goes unanswered without an encoded ERR frame.
  */
-uint32_t command_dispatcher_dispatch(CommandMessage_t* request,
+uint32_t command_dispatcher_dispatch(command_message_t* request,
                                      char* out_line,
                                      uint32_t out_capacity);
 

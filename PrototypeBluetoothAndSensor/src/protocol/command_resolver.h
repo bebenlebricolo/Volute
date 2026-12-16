@@ -13,12 +13,12 @@ extern "C" {
  * Lists all available commands and their names in a tight lookup table.
  * Access this table with the enum value.
  */
-extern const char* const CommandHandler_Lookup[COMMAND_UNKNOWN];
+extern const char* const command_handler_lookup[CMD_UNKNOWN];
 
 /**
  * @brief MessageType command lookup table. Used to decode messages' verb/message kind.
 */
-extern const char* const MessageType_Lookup[MESSAGE_TYPE_UNKNOWN];
+extern const char* const message_type_lookup[MESSAGE_TYPE_UNKNOWN];
 
 /**
  * @brief Command error lookup table. Used to decode/encode the error codes carried by ERR frames.
@@ -26,7 +26,7 @@ extern const char* const MessageType_Lookup[MESSAGE_TYPE_UNKNOWN];
  * @note ERR_OK and ERR__COMMON_END have no wire name (NULL slots): an ERR frame always
  * carries an actual error code.
 */
-extern const char* const CommandError_Lookup[ERROR_UNKNOWN];
+extern const char* const command_error_lookup[ERROR_UNKNOWN];
 
 /**
  * @brief retrieves a command name based on its enum (used while parsing)
@@ -35,14 +35,14 @@ extern const char* const CommandError_Lookup[ERROR_UNKNOWN];
  * @param[out] name : retrieved command string (left untouched if conversion fails)
  * @return true if conversion succeeded, false otherwise.
  */
-bool command_resolver_get_command_name(const Command_t command, char const ** name);
+bool command_resolver_get_command_name(const command_t command, char const ** name);
 
 /**
  * @brief decodes a command based on its name and returns the opcode of that command.
  * @param name parsed name of the command.
- * @return the command opcode value (or COMMAND_UNKNOWN if none can be found.)
+ * @return the command opcode value (or CMD_UNKNOWN if none can be found.)
  */
-Command_t command_resolver_decode_command(const char* name);
+command_t command_resolver_decode_command(const char* name);
 
 /**
  * @brief finds the full c-string name of the incoming message type.
@@ -51,7 +51,7 @@ Command_t command_resolver_decode_command(const char* name);
  * @param[out] name : retrieved message type string (left untouched if conversion fails)
  * @return true if conversion succeeded, false otherwise.
  */
-bool command_resolver_get_message_type_name(const MessageType_t type, char const ** name);
+bool command_resolver_get_message_type_name(const message_type_t type, char const ** name);
 
 /**
  * @brief decodes incoming message kind from an incoming message.
@@ -59,7 +59,7 @@ bool command_resolver_get_message_type_name(const MessageType_t type, char const
  * @return decoded message kind enum value, or MESSAGE_TYPE_UNKNOWN if name does not match
  * any existing recorded name.
  */
-MessageType_t command_resolver_decode_message_type(const char* name);
+message_type_t command_resolver_decode_message_type(const char* name);
 
 /**
  * @brief finds the full c-string name of an error code (used while encoding ERR frames).
@@ -68,14 +68,14 @@ MessageType_t command_resolver_decode_message_type(const char* name);
  * @param[out] name : retrieved error code string (left untouched if conversion fails)
  * @return true if conversion succeeded, false otherwise (unknown code or slot without a wire name).
  */
-bool command_resolver_get_error_name(const CommandError_t error, char const ** name);
+bool command_resolver_get_error_name(const command_error_t error, char const ** name);
 
 /**
  * @brief decodes an error code based on its c-string name (used while parsing ERR frames).
  * @param name error code c-string form.
  * @return the decoded error code, or ERROR_UNKNOWN if name does not match any recorded name.
  */
-CommandError_t command_resolver_decode_error(const char* name);
+command_error_t command_resolver_decode_error(const char* name);
 
 
 #ifdef __cplusplus

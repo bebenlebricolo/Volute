@@ -27,10 +27,10 @@ extern "C" {
  *  the caller: the stream resynchronizes on the next '\n'.
  * @note Only client → device frames are accepted (CMD, NEXT); OK/ERR/EVT frames are
  *  device → client and never parse.
- * @note The command name is NOT decoded to a Command_t here: the parser owns the framing,
+ * @note The command name is NOT decoded to a command_t here: the parser owns the framing,
  *  the dispatcher owns the semantics (command_resolver_decode_command is its to call).
  */
-bool command_parser_parse_message(char* buffer, uint32_t buffer_length, CommandMessage_t* const out_message);
+bool command_parser_parse_message(char* buffer, uint32_t buffer_length, command_message_t* const out_message);
 
 #ifdef __cplusplus
 }

@@ -8,13 +8,13 @@
 
 #include <string.h>
 
-// Identity of the protocol/firmware pair (see the GET_INFO entry of the protocol doc).
+// Identity of the protocol/firmware pair (see the CMD_GET_INFO entry of the protocol doc).
 // String macros carry no parentheses: they must concatenate with adjacent literals.
 #define VOLUTE_PROTOCOL_VERSION "1"
 #define VOLUTE_FIRMWARE_VERSION "0.1.0"
 #define VOLUTE_HARDWARE_NAME "PICO"
 
-CommandError_t cmd_get_info(const CommandMessage_t* request,
+command_error_t cmd_get_info(const command_message_t* request,
                             char* payload,
                             uint16_t payload_capacity,
                             uint16_t* payload_length)
@@ -36,24 +36,24 @@ CommandError_t cmd_get_info(const CommandMessage_t* request,
     return ERR_OK;
 }
 
-CommandError_t cmd_set_mode(const CommandMessage_t* request,
+command_error_t cmd_set_mode(const command_message_t* request,
                             char* payload,
                             uint16_t payload_capacity,
                             uint16_t* payload_length)
 {
     // Pre-wired dependency: the config module owns the single firmware instance.
-    Config* config = config_get();
+    config_t* config = config_get();
 
     // Args grammar: auto | server (see the protocol doc)
     const char* applied_token = NULL;
     if(0 == strcmp(request->arguments, "auto"))
     {
-        config->working_mode = AutoLogging;
+        config->working_mode = AUTO_LOGGING;
         applied_token = "auto";
     }
     else if(0 == strcmp(request->arguments, "server"))
     {
-        config->working_mode = ServerMode;
+        config->working_mode = SERVER_MODE;
         applied_token = "server";
     }
     else
@@ -61,7 +61,7 @@ CommandError_t cmd_set_mode(const CommandMessage_t* request,
         return ERR_BAD_ARGS;
     }
 
-    // NOTE: SET_MODE must terminate any active paginated transfer session (protocol doc).
+    // NOTE: CMD_SET_MODE must terminate any active paginated transfer session (protocol doc).
     // No session subsystem yet: nothing to kill so far.
 
     // OK payload: the applied mode token

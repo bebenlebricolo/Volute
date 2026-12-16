@@ -13,7 +13,7 @@ RX byte stream  (Bluetooth SPP | USB CDC | GATT BLE on the Pico W)
         ↓
 line reader     (one per transport) — reassembles '\n'-terminated lines
         ↓
-command_parser  — line → CommandMessage_t
+command_parser  — line → command_message_t
         ↓
 command_dispatcher  — static handler table, routing
         ↓
@@ -44,12 +44,12 @@ Two layers with a strict wall between them:
 | File | Role |
 |---|---|
 | `line_reader.{h,c}` | Byte stream → line, one instance per transport. Reassembles `'\n'`-terminated lines, strips a trailing `'\r'`, enforces the 128-byte client → device cap (overlong line = discarded, resync on the next `'\n'`), delivers NUL-terminated lines. See "Line reader contract" below |
-| `commands.h` | Protocol vocabularies: `Command_t` (command codes), `MessageType_t` (frame kinds: CMD/NEXT/OK/ERR/EVT), `CommandError_t` (common error codes + sentinel for future command-specific codes) |
-| `command_messages.h` | In-memory message model: `MessageHeader_t`, `CommandMessage_t`, `ResponseMessage_t`, `ErrorMessage_t`, `EventMessage_t`. Data structures only — no function |
+| `commands.h` | Protocol vocabularies: `command_t` (command codes), `message_type_t` (frame kinds: CMD/NEXT/OK/ERR/EVT), `command_error_t` (common error codes + sentinel for future command-specific codes) |
+| `command_messages.h` | In-memory message model: `message_header_t`, `command_message_t`, `response_message_t`, `error_message_t`, `event_message_t`. Data structures only — no function |
 | `command_resolver.{h,c}` | Wire codec vocabulary: enum ↔ text token lookup tables and decode/encode helpers for commands, message types and error codes |
-| `command_parser.{h,c}` | Line → `CommandMessage_t`. Splits the frame in place (every top-level `|` becomes a `\0`), validates the grammar per frame type. Only client → device frames (CMD, NEXT) parse |
-| `command_encoder.{h,c}` | `ResponseMessage_t` / `ErrorMessage_t` / `EventMessage_t` → transport-ready line (trailing `\n` included). Type-driven, refuses forbidden characters and unencodable error codes |
-| `command_dispatcher.{h,c}` | Routing: indexes the static `const` handler table (`CommandHandler_Table`, owned by `../handlers/`), owns the response payload scratch, formats OK/ERR frames. No application knowledge |
+| `command_parser.{h,c}` | Line → `command_message_t`. Splits the frame in place (every top-level `|` becomes a `\0`), validates the grammar per frame type. Only client → device frames (CMD, NEXT) parse |
+| `command_encoder.{h,c}` | `response_message_t` / `error_message_t` / `event_message_t` → transport-ready line (trailing `\n` included). Type-driven, refuses forbidden characters and unencodable error codes |
+| `command_dispatcher.{h,c}` | Routing: indexes the static `const` handler table (`command_handler_table`, owned by `../handlers/`), owns the response payload scratch, formats OK/ERR frames. No application knowledge |
 
 ## Line reader contract
 
@@ -104,7 +104,7 @@ while (transport_has_bytes()) {
         char* line; uint32_t line_length;
         // get_full_line siphons the command and resets the reader (drain automatique, no separate clear)
         line_reader_get_full_line(reader_id, &line, &line_length);  // NUL-terminated at line[line_length]
-        CommandMessage_t request;
+        command_message_t request;
         if (command_parser_parse_message(line, line_length, &request)) {
             char out_line[COMMAND_DISPATCHER_PAYLOAD_SIZE + 64];
             uint32_t out_len = command_dispatcher_dispatch(&request, out_line, sizeof(out_line));
@@ -125,7 +125,7 @@ while (transport_has_bytes()) {
 |---|---|---|---|
 | Transport | `main.cpp`, BT driver | feeding the reader with RX bytes, sending the response line | any framing logic |
 | Line reader | `line_reader.{h,c}` | bytes → lines: `'\n'` splitting, `'\r'` strip, 128-byte cap, resync | frame grammar (CMD/NEXT shapes) |
-| Parser | `command_parser.{h,c}` | line → `CommandMessage_t`, in-place split, grammar validation | the 128-byte cap, routing |
+| Parser | `command_parser.{h,c}` | line → `command_message_t`, in-place split, grammar validation | the 128-byte cap, routing |
 | Dispatcher | `command_dispatcher.{h,c}` | routing via the handler table, OK/ERR frame formatting | application knowledge |
 | Encoder | `command_encoder.{h,c}` | message → line (trailing `'\n'` included) | — |
 | Handlers | [../handlers/](../handlers/) | application logic, pre-wired accessors | wire format, transport |
@@ -134,7 +134,7 @@ while (transport_has_bytes()) {
 
 * **Wire names are the single source of truth** for what travels on the link: they live in
   the resolver tables, the doc mirrors them. Wire names favor compact forms
-  (`SET_TEMP_CAL`) over their more verbose enum counterparts (`SetCurrentTemperature`).
+  (`SET_TEMP_CAL`) over their more verbose enum counterparts (`CMD_SET_CURRENT_TEMPERATURE`).
 * **Non-owning views**: string fields in the message structs point into the caller's line
   buffer (parser) or the dispatcher payload scratch (handlers), valid until the next
   parse/dispatch. The parser may split views in place.

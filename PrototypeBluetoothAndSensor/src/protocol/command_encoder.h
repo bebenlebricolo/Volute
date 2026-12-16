@@ -20,7 +20,7 @@ extern "C" {
  *  error code without a wire name, forbidden character in a field) or when the output
  *  buffer is too small (the buffer contents are then undefined).
  */
-bool command_encoder_write_response(const ResponseMessage_t* const response,
+bool command_encoder_write_response(const response_message_t* const response,
                                     char* const out_line,
                                     const uint32_t out_capacity,
                                     uint32_t * const out_length);
@@ -38,7 +38,7 @@ bool command_encoder_write_response(const ResponseMessage_t* const response,
  * @note the wire name of the error is looked up in the resolver: ERR_OK and the sentinel
  *  (no wire name) are refused — an ERR frame always carries an actual error.
  */
-bool command_encoder_write_error(const ErrorMessage_t* const error,
+bool command_encoder_write_error(const error_message_t* const error,
                                  char* const out_line,
                                  const uint32_t out_capacity,
                                  uint32_t * const out_length);
@@ -53,7 +53,7 @@ bool command_encoder_write_error(const ErrorMessage_t* const error,
  * @return true when the frame has been encoded, false on invalid input or when the output
  *  buffer is too small (the buffer contents are then undefined).
  */
-bool command_encoder_write_event(const EventMessage_t* const event,
+bool command_encoder_write_event(const event_message_t* const event,
                                  char* const out_line,
                                  const uint32_t out_capacity,
                                  uint32_t * const out_length);

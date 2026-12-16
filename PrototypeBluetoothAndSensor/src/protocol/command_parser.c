@@ -46,7 +46,7 @@ static bool parse_u32(const char* token, uint32_t * const out_value)
     return true;
 }
 
-bool command_parser_parse_message(char* buffer, uint32_t buffer_length, CommandMessage_t* const out_message)
+bool command_parser_parse_message(char* buffer, uint32_t buffer_length, command_message_t* const out_message)
 {
     if((buffer == NULL) || (out_message == NULL) || (buffer_length == 0U))
     {
@@ -96,7 +96,7 @@ bool command_parser_parse_message(char* buffer, uint32_t buffer_length, CommandM
     }
 
     // Now proceed with message decoding
-    const MessageType_t type = command_resolver_decode_message_type(fields[0]);
+    const message_type_t type = command_resolver_decode_message_type(fields[0]);
 
     // The device only receives requests: OK/ERR/EVT frames are device → client only.
     switch(type)

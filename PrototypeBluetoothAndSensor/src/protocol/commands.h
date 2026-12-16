@@ -12,15 +12,15 @@ extern "C" {
 */
 typedef enum
 {
-    SetMode = 0,           // set the working mode (AutoLogging or ServerMode)
+    CMD_SET_MODE = 0,           // set the working mode (AUTO_LOGGING or SERVER_MODE)
 
-    GetStatus,             // request the current status (button state, probe connection state)
+    CMD_GET_STATUS,             // request the current status (button state, probe connection state)
 
-    GetInfo,  // Retrieves device info data (firmware version)
+    CMD_GET_INFO,  // Retrieves device info data (firmware version)
 
-    // May conflict a little bit with the ServerMode request modes
-    GetTemp,               // request the current temperature readings
-    GetTempUncalibrated,   // Reads the raw temperature in Celsius before correction is applied.
+    // May conflict a little bit with the SERVER_MODE request modes
+    CMD_GET_TEMP,               // request the current temperature readings
+    CMD_GET_TEMP_UNCALIBRATED,   // Reads the raw temperature in Celsius before correction is applied.
 
     //###################################### Common commands (available in both modes) #####################################
 
@@ -30,32 +30,32 @@ typedef enum
     * Allows to set a single probe current temperature (and derive a working calibration for this sensor)
     * Can be used to set the temperature for one or both sensors at once.
     */
-    SetCurrentTemperature,
+    CMD_SET_CURRENT_TEMPERATURE,
 
     /**
     * @brief Sets the sensor refresh rate.
     *
     * This will indeed change the speed at which the internal FIFO fills up
     */
-    SetSensorRefreshRate,
+    CMD_SET_SENSOR_REFRESH_RATE,
 
-    GetRefreshRate, // Reads the current sensor refresh rate (samples per second (Hz))
+    CMD_GET_REFRESH_RATE, // Reads the current sensor refresh rate (samples per second (Hz))
 
-    SetSlidingWindowSize, // Sets the sliding window size (how many elements are used to smooth the read data)
-    GetSlidingWindowSize, // Retrieves the sliding window size (how many elements are used to smooth the read data)
+    CMD_SET_SLIDING_WINDOW_SIZE, // Sets the sliding window size (how many elements are used to smooth the read data)
+    CMD_GET_SLIDING_WINDOW_SIZE, // Retrieves the sliding window size (how many elements are used to smooth the read data)
 
-    UseSmoothing, // Sets whether we should use smoothing (sliding window) or not.
+    CMD_USE_SMOOTHING, // Sets whether we should use smoothing (sliding window) or not.
 
     //###################################### Auto Logging mode #####################################
 
-    GetLoggingRate, // Reads the current logging data rate (samples per second (Hz))
+    CMD_GET_LOGGING_RATE, // Reads the current logging data rate (samples per second (Hz))
 
     /**
     * @brief Only relevant in auto-logging mode.
     *
     * Sets the logging data rate.
     */
-    SetLoggingRate,
+    CMD_SET_LOGGING_RATE,
 
     //###################################### Server mode #####################################
 
@@ -72,23 +72,23 @@ typedef enum
     * - Relative sample parameter (+ ref point oldest/newest ):
     *   -> Picks the nth sample, starting from the most recent one in the ring buffer or from the oldest one.
     *
-    * @note This request is only available in the ServerMode.
+    * @note This request is only available in the SERVER_MODE.
     *
     */
-    GetTemperaturesSingleSample,
+    CMD_GET_TEMPERATURES_SINGLE_SAMPLE,
 
     /**
     * @brief Retrieves a collection of data samples from the internal ring buffer,
     */
-    GetTemperaturesRange,
+    CMD_GET_TEMPERATURES_RANGE,
 
-    SetRtcTime,  // Sets the onboard RTC clock time (needs to be done whenever the device starts)
-    ClearMemory, // Discards all currently stored memory
+    CMD_SET_RTC_TIME,  // Sets the onboard RTC clock time (needs to be done whenever the device starts)
+    CMD_CLEAR_MEMORY, // Discards all currently stored memory
 
 
-    COMMAND_UNKNOWN, // Used to know the last value of the command handler.
+    CMD_UNKNOWN, // Used to know the last value of the command handler.
 
-} Command_t;
+} command_t;
 
 
 /**
@@ -102,12 +102,12 @@ typedef enum
     MESSAGE_TYPE_ERROR,         // This message communicates an error status
     MESSAGE_TYPE_EVENT,         // This message communicates an event (notification that does not expect responses)
     MESSAGE_TYPE_UNKNOWN        // Unknown message kind (used as a default enum value)
-} MessageType_t;
+} message_type_t;
 
 
 /**
 * @brief Common error codes shared by all commands (encoded as text tokens in ERR frames).
-* Handlers return a CommandError_t: ERR_OK means success.
+* Handlers return a command_error_t: ERR_OK means success.
 * @note The common codes are stable: command-specific codes are appended after the
 * ERR__COMMON_END sentinel, never inserted in between.
 */
@@ -125,7 +125,7 @@ typedef enum
     ERR__COMMON_END,            // Sentinel: command-specific codes are appended after this one
 
     ERROR_UNKNOWN               // Unknown error code (used as a default enum value)
-} CommandError_t;
+} command_error_t;
 
 
 

@@ -449,7 +449,7 @@ static void handle_bluetooth_rx_message(BluetoothSppDevice& bt_spp)
 
 
                 // Note: the line buffer is "split-in-place" so we can't log it natively after the parse.
-                CommandMessage_t command;
+                command_message_t command;
                 bool message_parsed = command_parser_parse_message(line, line_length, &command);
                 if(false == message_parsed)
                 {

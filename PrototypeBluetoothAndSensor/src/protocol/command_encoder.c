@@ -43,7 +43,7 @@ static bool cstring_is_clean(const char* field)
     return field_is_clean(field, (uint32_t)strlen(field));
 }
 
-bool command_encoder_write_response(const ResponseMessage_t* const response,
+bool command_encoder_write_response(const response_message_t* const response,
                                     char* const out_line,
                                     const uint32_t out_capacity,
                                     uint32_t * const out_length)
@@ -89,7 +89,7 @@ bool command_encoder_write_response(const ResponseMessage_t* const response,
     return true;
 }
 
-bool command_encoder_write_error(const ErrorMessage_t* const error,
+bool command_encoder_write_error(const error_message_t* const error,
                                  char* const out_line,
                                  const uint32_t out_capacity,
                                  uint32_t * const out_length)
@@ -139,7 +139,7 @@ bool command_encoder_write_error(const ErrorMessage_t* const error,
     return true;
 }
 
-bool command_encoder_write_event(const EventMessage_t* const event,
+bool command_encoder_write_event(const event_message_t* const event,
                                  char* const out_line,
                                  const uint32_t out_capacity,
                                  uint32_t * const out_length)

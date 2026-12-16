@@ -123,9 +123,9 @@ this because it is observable on the link:
 
 # Commands
 
-Command wire names map 1:1 to the firmware `Command_t` enum (`protocol/commands.h`).
+Command wire names map 1:1 to the firmware `command_t` enum (`protocol/commands.h`).
 Adding a command is a table entry in the firmware, not a protocol change. The firmware
-lookup table (`CommandHandler_Lookup`) is the single source of truth for wire names and
+lookup table (`command_handler_lookup`) is the single source of truth for wire names and
 favors compact forms over their (more verbose) enum counterparts.
 
 | Wire name | Direction | Args | OK payload |
@@ -154,7 +154,7 @@ Notes:
   `ERR|<NAME>|<SEQ>|BAD_STATE` when called in the wrong working mode.
 * `SET_MODE` MUST terminate any active paginated transfer session.
 
-## Sample addressing (ServerMode)
+## Sample addressing (SERVER_MODE)
 
 Three addressing styles for `GET_TEMP_SAMPLE` / `GET_TEMP_RANGE` (exact tokens TBD):
 * by timestamp: `ts=<1/4 s unit>`,
@@ -201,11 +201,11 @@ reconnects starts a new query.
 
 # Events
 
-Spontaneous telemetry sent by the device in AutoLogging mode (and any other mode for status
+Spontaneous telemetry sent by the device in AUTO_LOGGING mode (and any other mode for status
 events). Same line discipline, first field `EVT`:
 
 ```
-EVT|TEMP|<t>,<p1>,<p2>            periodic temperatures (AutoLogging)
+EVT|TEMP|<t>,<p1>,<p2>            periodic temperatures (AUTO_LOGGING)
 EVT|BUTTON|<t>,<pressed|released>
 EVT|PROBE|<probe>,<connected|lost>
 ```
@@ -227,7 +227,7 @@ Canonical `ERR` codes (common set — shared by every command):
 | `NOT_IMPLEMENTED` | command is known but has no handler yet (firmware work in progress) |
 
 Command-specific codes may be appended after this common set (the firmware marks the
-boundary with a sentinel in `CommandError_t`); they are never inserted in between, so the
+boundary with a sentinel in `command_error_t`); they are never inserted in between, so the
 common codes are stable. Clients MUST treat an unknown code as a generic failure: codes
 are text tokens, an unknown one never breaks the frame parse.
 

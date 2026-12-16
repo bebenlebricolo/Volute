@@ -4,12 +4,12 @@
 // handlers themselves (command_handlers.c) are pure C as well.
 #include "command_handlers.h"
 
-// Execution-side source of truth of the command set, indexed by the Command_t enum
+// Execution-side source of truth of the command set, indexed by the command_t enum
 // value. A command without an entry here is a known-but-unimplemented command (the
 // dispatcher answers NOT_IMPLEMENTED). No runtime registration: the firmware command
 // set is fixed at link time, and this const table lives in flash, not in RAM.
-const CommandHandlerFn_t CommandHandler_Table[COMMAND_UNKNOWN] =
+const command_handler_fn_t command_handler_table[CMD_UNKNOWN] =
 {
-    [SetMode] = cmd_set_mode,
-    [GetInfo] = cmd_get_info,
+    [CMD_SET_MODE] = cmd_set_mode,
+    [CMD_GET_INFO] = cmd_get_info,
 };

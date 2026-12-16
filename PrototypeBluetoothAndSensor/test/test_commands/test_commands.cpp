@@ -29,7 +29,7 @@
 // The parser splits the frame in place, so each parse needs its own mutable buffer.
 static char line_buffer[256];
 
-static bool parse_copy(const char* line, CommandMessage_t* msg)
+static bool parse_copy(const char* line, command_message_t* msg)
 {
     size_t len = strlen(line);
     if(len >= sizeof(line_buffer))
@@ -44,7 +44,7 @@ void setUp(void)
 {
     // Handlers are pre-wired to the application modules: reset the shared configuration
     // state each test relies on.
-    config_get()->working_mode = AutoLogging;
+    config_get()->working_mode = AUTO_LOGGING;
 }
 void tearDown(void) {}
 
@@ -54,7 +54,7 @@ void tearDown(void) {}
 
 void test_cmd_canonical_frame(void)
 {
-    CommandMessage_t msg{};
+    command_message_t msg{};
     TEST_ASSERT_TRUE(parse_copy("CMD|SET_MODE|42|server", &msg));
     TEST_ASSERT_EQUAL_INT(MESSAGE_TYPE_COMMAND, msg.header.type);
     TEST_ASSERT_EQUAL_STRING("SET_MODE", msg.header.command_name);
@@ -65,7 +65,7 @@ void test_cmd_canonical_frame(void)
 
 void test_cmd_empty_args_with_trailing_separator(void)
 {
-    CommandMessage_t msg{};
+    command_message_t msg{};
     TEST_ASSERT_TRUE(parse_copy("CMD|GET_STATUS|7|", &msg));
     TEST_ASSERT_EQUAL_UINT32(7U, msg.header.request_id);
     TEST_ASSERT_EQUAL_UINT32(0U, msg.args_length);
@@ -76,7 +76,7 @@ void test_cmd_no_trailing_separator(void)
 {
     // The ARGS separator may be omitted: the arguments view points at the final
     // terminator (a valid empty string, not NULL).
-    CommandMessage_t msg{};
+    command_message_t msg{};
     TEST_ASSERT_TRUE(parse_copy("CMD|GET_STATUS|7", &msg));
     TEST_ASSERT_EQUAL_UINT32(0U, msg.args_length);
     TEST_ASSERT_NOT_NULL(msg.arguments);
@@ -85,7 +85,7 @@ void test_cmd_no_trailing_separator(void)
 
 void test_cmd_seq_uint32_max(void)
 {
-    CommandMessage_t msg{};
+    command_message_t msg{};
     TEST_ASSERT_TRUE(parse_copy("CMD|GET_STATUS|4294967295|", &msg));
     TEST_ASSERT_EQUAL_UINT32(4294967295U, msg.header.request_id);
 }
@@ -94,7 +94,7 @@ void test_cmd_unknown_name_still_parses(void)
 {
     // The parser owns the framing only: an unknown command name is a valid frame,
     // the dispatcher answers it with ERR|<NAME>|<SEQ>|UNKNOWN_CMD.
-    CommandMessage_t msg{};
+    command_message_t msg{};
     TEST_ASSERT_TRUE(parse_copy("CMD|TOTALLY_UNKNOWN|9|x", &msg));
     TEST_ASSERT_EQUAL_STRING("TOTALLY_UNKNOWN", msg.header.command_name);
     TEST_ASSERT_EQUAL_UINT32(9U, msg.header.request_id);
@@ -107,7 +107,7 @@ void test_cmd_unknown_name_still_parses(void)
 
 void test_next_frame(void)
 {
-    CommandMessage_t msg{};
+    command_message_t msg{};
     TEST_ASSERT_TRUE(parse_copy("NEXT|43", &msg));
     TEST_ASSERT_EQUAL_INT(MESSAGE_TYPE_NEXT, msg.header.type);
     TEST_ASSERT_NULL(msg.header.command_name);
@@ -118,7 +118,7 @@ void test_next_frame(void)
 
 void test_next_extra_field_rejected(void)
 {
-    CommandMessage_t msg{};
+    command_message_t msg{};
     TEST_ASSERT_FALSE(parse_copy("NEXT|43|extra", &msg));
 }
 
@@ -129,13 +129,13 @@ void test_next_extra_field_rejected(void)
 void test_pipe_in_payload_rejected(void)
 {
     // A fifth field means a '|' inside a payload: forbidden by the grammar.
-    CommandMessage_t msg{};
+    command_message_t msg{};
     TEST_ASSERT_FALSE(parse_copy("CMD|SET_MODE|42|ser|ver", &msg));
 }
 
 void test_non_numeric_seq_rejected(void)
 {
-    CommandMessage_t msg{};
+    command_message_t msg{};
     TEST_ASSERT_FALSE(parse_copy("CMD|SET_MODE|abc|server", &msg));
 }
 
@@ -143,20 +143,20 @@ void test_seq_overflow_rejected(void)
 {
     // A SEQ token that does not fit in 32 bits is a malformed frame, not a
     // wrapped-around correlation id.
-    CommandMessage_t msg{};
+    command_message_t msg{};
     TEST_ASSERT_FALSE(parse_copy("CMD|SET_MODE|99999999999|", &msg));
 }
 
 void test_empty_command_name_rejected(void)
 {
-    CommandMessage_t msg{};
+    command_message_t msg{};
     TEST_ASSERT_FALSE(parse_copy("CMD||42|server", &msg));
 }
 
 void test_device_to_client_frames_rejected(void)
 {
     // OK/ERR/EVT are device -> client frames: never valid requests.
-    CommandMessage_t msg{};
+    command_message_t msg{};
     TEST_ASSERT_FALSE(parse_copy("OK|GET_TEMP|1|p1=21.00", &msg));
     TEST_ASSERT_FALSE(parse_copy("ERR|GET_TEMP|1|BAD_ARGS", &msg));
     TEST_ASSERT_FALSE(parse_copy("EVT|TEMP|100,21.00,22.00", &msg));
@@ -165,13 +165,13 @@ void test_device_to_client_frames_rejected(void)
 void test_embedded_newline_rejected(void)
 {
     // Line discipline leftovers: not part of a clean frame.
-    CommandMessage_t msg{};
+    command_message_t msg{};
     TEST_ASSERT_FALSE(parse_copy("CMD|SET_MODE|42|ser\nver", &msg));
 }
 
 void test_empty_line_and_null_buffer_rejected(void)
 {
-    CommandMessage_t msg{};
+    command_message_t msg{};
     TEST_ASSERT_FALSE(parse_copy("", &msg));
     TEST_ASSERT_FALSE(command_parser_parse_message(NULL, 5U, &msg));
     TEST_ASSERT_FALSE(command_parser_parse_message(line_buffer, 0U, &msg));
@@ -186,7 +186,7 @@ void test_missing_terminator_rejected(void)
     uint32_t len = (uint32_t)strlen(bad);
     bad[len] = 'x';
 
-    CommandMessage_t msg{};
+    command_message_t msg{};
     TEST_ASSERT_FALSE(command_parser_parse_message(bad, len, &msg));
 }
 
@@ -198,16 +198,16 @@ void test_command_resolver_round_trip(void)
 {
     const char* name = NULL;
 
-    TEST_ASSERT_TRUE(command_resolver_get_command_name(SetMode, &name));
+    TEST_ASSERT_TRUE(command_resolver_get_command_name(CMD_SET_MODE, &name));
     TEST_ASSERT_EQUAL_STRING("SET_MODE", name);
-    TEST_ASSERT_EQUAL_INT(SetMode, command_resolver_decode_command("SET_MODE"));
+    TEST_ASSERT_EQUAL_INT(CMD_SET_MODE, command_resolver_decode_command("SET_MODE"));
 
-    // Unknown wire names decode to COMMAND_UNKNOWN
-    TEST_ASSERT_EQUAL_INT(COMMAND_UNKNOWN, command_resolver_decode_command("TOTALLY_UNKNOWN"));
+    // Unknown wire names decode to CMD_UNKNOWN
+    TEST_ASSERT_EQUAL_INT(CMD_UNKNOWN, command_resolver_decode_command("TOTALLY_UNKNOWN"));
 
     // Out of range codes carry no name and leave the out parameter untouched
     const char* untouched = "untouched";
-    TEST_ASSERT_FALSE(command_resolver_get_command_name(COMMAND_UNKNOWN, (char const**)&untouched));
+    TEST_ASSERT_FALSE(command_resolver_get_command_name(CMD_UNKNOWN, (char const**)&untouched));
     TEST_ASSERT_EQUAL_STRING("untouched", untouched);
 }
 
@@ -246,7 +246,7 @@ void test_error_resolver_round_trip(void)
 
 void test_encoder_ok_frame(void)
 {
-    ResponseMessage_t response{};
+    response_message_t response{};
     response.header.type = MESSAGE_TYPE_OK;
     response.header.command_name = "SET_MODE";
     response.header.request_id = 42U;
@@ -262,7 +262,7 @@ void test_encoder_ok_frame(void)
 
 void test_encoder_ok_empty_payload(void)
 {
-    ResponseMessage_t response{};
+    response_message_t response{};
     response.header.type = MESSAGE_TYPE_OK;
     response.header.command_name = "GET_STATUS";
     response.header.request_id = 7U;
@@ -277,7 +277,7 @@ void test_encoder_ok_empty_payload(void)
 
 void test_encoder_error_frame(void)
 {
-    ErrorMessage_t error{};
+    error_message_t error{};
     error.header.type = MESSAGE_TYPE_ERROR;
     error.header.command_name = "GET_TEMP_RANGE";
     error.header.request_id = 43U;
@@ -296,20 +296,20 @@ void test_encoder_refuses_invalid_input(void)
     uint32_t length = 0U;
 
     // Type mismatch: an OK encoder never writes an ERR verb (and vice versa)
-    ResponseMessage_t wrong_type{};
+    response_message_t wrong_type{};
     wrong_type.header.type = MESSAGE_TYPE_ERROR;
     wrong_type.header.command_name = "GET_TEMP";
     TEST_ASSERT_FALSE(command_encoder_write_response(&wrong_type, line, sizeof(line), &length));
 
     // ERR_OK has no wire name: an ERR frame always carries an actual error
-    ErrorMessage_t ok_error{};
+    error_message_t ok_error{};
     ok_error.header.type = MESSAGE_TYPE_ERROR;
     ok_error.header.command_name = "GET_TEMP";
     ok_error.error_code = ERR_OK;
     TEST_ASSERT_FALSE(command_encoder_write_error(&ok_error, line, sizeof(line), &length));
 
     // Forbidden characters would corrupt the frame
-    ResponseMessage_t dirty{};
+    response_message_t dirty{};
     dirty.header.type = MESSAGE_TYPE_OK;
     dirty.header.command_name = "SET_MODE";
     dirty.payload = (char*)"ser|ver";
@@ -317,7 +317,7 @@ void test_encoder_refuses_invalid_input(void)
     TEST_ASSERT_FALSE(command_encoder_write_response(&dirty, line, sizeof(line), &length));
 
     // Output buffer too small
-    ResponseMessage_t big{};
+    response_message_t big{};
     big.header.type = MESSAGE_TYPE_OK;
     big.header.command_name = "GET_TEMP_RANGE";
     big.payload = (char*)"0,100,21.00,21.00,22.00,22.00";
@@ -327,7 +327,7 @@ void test_encoder_refuses_invalid_input(void)
 
 void test_encoder_event_frame(void)
 {
-    EventMessage_t event{};
+    event_message_t event{};
     event.type = MESSAGE_TYPE_EVENT;
     event.event_name = "TEMP";
     event.payload = (char*)"100,21.00,22.00";
@@ -351,7 +351,7 @@ void test_config_accessor_returns_single_instance(void)
 
 void test_dispatch_unknown_command(void)
 {
-    CommandMessage_t msg{};
+    command_message_t msg{};
     TEST_ASSERT_TRUE(parse_copy("CMD|NOPE|1|", &msg));
 
     char line[256] = {0};
@@ -362,8 +362,8 @@ void test_dispatch_unknown_command(void)
 
 void test_dispatch_not_implemented(void)
 {
-    // CLEAR_MEMORY is a known command with no entry in the static handler table (yet)
-    CommandMessage_t msg{};
+    // CMD_CLEAR_MEMORY is a known command with no entry in the static handler table (yet)
+    command_message_t msg{};
     TEST_ASSERT_TRUE(parse_copy("CMD|CLEAR_MEMORY|2|", &msg));
 
     char line[256] = {0};
@@ -374,7 +374,7 @@ void test_dispatch_not_implemented(void)
 
 void test_dispatch_set_mode(void)
 {
-    CommandMessage_t msg{};
+    command_message_t msg{};
     TEST_ASSERT_TRUE(parse_copy("CMD|SET_MODE|42|server", &msg));
 
     char line[256] = {0};
@@ -383,18 +383,18 @@ void test_dispatch_set_mode(void)
     TEST_ASSERT_EQUAL_STRING("OK|SET_MODE|42|server\n", line);
 
     // The handler applied the mode through the application config module
-    TEST_ASSERT_EQUAL_INT(ServerMode, config_get()->working_mode);
+    TEST_ASSERT_EQUAL_INT(SERVER_MODE, config_get()->working_mode);
 
     // And back to auto-logging
     TEST_ASSERT_TRUE(parse_copy("CMD|SET_MODE|43|auto", &msg));
     TEST_ASSERT_EQUAL_UINT32(strlen("OK|SET_MODE|43|auto\n"),
                              command_dispatcher_dispatch(&msg, line, sizeof(line)));
-    TEST_ASSERT_EQUAL_INT(AutoLogging, config_get()->working_mode);
+    TEST_ASSERT_EQUAL_INT(AUTO_LOGGING, config_get()->working_mode);
 }
 
 void test_dispatch_set_mode_bad_args(void)
 {
-    CommandMessage_t msg{};
+    command_message_t msg{};
     TEST_ASSERT_TRUE(parse_copy("CMD|SET_MODE|9|fast", &msg));
 
     char line[256] = {0};
@@ -403,12 +403,12 @@ void test_dispatch_set_mode_bad_args(void)
     TEST_ASSERT_EQUAL_STRING("ERR|SET_MODE|9|BAD_ARGS\n", line);
 
     // Invalid token: the configuration is left untouched
-    TEST_ASSERT_EQUAL_INT(AutoLogging, config_get()->working_mode);
+    TEST_ASSERT_EQUAL_INT(AUTO_LOGGING, config_get()->working_mode);
 }
 
 void test_dispatch_get_info(void)
 {
-    CommandMessage_t msg{};
+    command_message_t msg{};
     TEST_ASSERT_TRUE(parse_copy("CMD|GET_INFO|1|", &msg));
 
     char line[256] = {0};
@@ -419,7 +419,7 @@ void test_dispatch_get_info(void)
 
 void test_dispatch_next_without_session(void)
 {
-    CommandMessage_t msg{};
+    command_message_t msg{};
     TEST_ASSERT_TRUE(parse_copy("NEXT|43", &msg));
 
     char line[256] = {0};
@@ -434,7 +434,7 @@ void test_dispatch_refuses_invalid_input(void)
 
     TEST_ASSERT_EQUAL_UINT32(0U, command_dispatcher_dispatch(NULL, line, sizeof(line)));
 
-    CommandMessage_t msg{};
+    command_message_t msg{};
     TEST_ASSERT_TRUE(parse_copy("CMD|CLEAR_MEMORY|2|", &msg));
     TEST_ASSERT_EQUAL_UINT32(0U, command_dispatcher_dispatch(&msg, line, 0U));
 }
