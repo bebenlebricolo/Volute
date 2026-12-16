@@ -13,6 +13,9 @@
 #include "protocol/line_reader.h"
 #include "bluetooth/bluetooth.h"
 
+#include "protocol/command_parser.h"
+#include "protocol/command_dispatcher.h"
+
 #include "tools/debug_line_reader.h"
 
 #define MAX6675_MAX_CONVERSION_DELAY_MS (220U)
@@ -443,6 +446,37 @@ static void handle_bluetooth_rx_message(BluetoothSppDevice& bt_spp)
                 char msg[LOG_PROTOCOL_CMD_BUF] = {0};
                 snprintf(msg, sizeof(msg), "[LOG] LineReader received a full line : \"%s\"", line);
                 log_usb(msg);
+
+
+                // Note: the line buffer is "split-in-place" so we can't log it natively after the parse.
+                CommandMessage_t command;
+                bool message_parsed = command_parser_parse_message(line, line_length, &command);
+                if(false == message_parsed)
+                {
+                    snprintf(msg, sizeof(msg), "[LOG] Cannot parse command\n");
+                    log_usb(msg);
+                }
+                else
+                {
+                    // Note that for big requests, they should be chunked and paginated to better fit into the transport layer.
+                    // BLE GATT protocol family defaults to 20 bytes of default payload (can be extended to 247/249 bytes with the negociated Data Length Extension)
+                    char response[COMMAND_DISPATCHER_RESPONSE_PAYLOAD_SIZE] = {0};
+                    uint32_t response_length = command_dispatcher_dispatch(&command, response, COMMAND_DISPATCHER_RESPONSE_PAYLOAD_SIZE);
+                    // Nothing to reply
+                    if(response_length == 0)
+                    {
+                        snprintf(msg, sizeof(msg), "[LOG] Command dispatcher returned an error\n");
+                        log_usb(msg);
+                    }
+                    else
+                    {
+                        // Log the response
+                        // TODO: wire this on the bluetooth tx as well
+                        BluetoothError ble_error = bt_spp.send(response, response_length);
+                        log_usb(response);
+                    }
+                }
+
             }
             else if(line_status != LINE_READER_ERROR_READ_OK_NO_EOL)
             {
