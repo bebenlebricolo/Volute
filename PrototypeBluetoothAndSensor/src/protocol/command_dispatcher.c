@@ -44,9 +44,7 @@ static uint32_t write_error_frame(const char* command_name,
     return line_length;
 }
 
-uint32_t command_dispatcher_dispatch(command_message_t* request,
-                                     char* out_line,
-                                     uint32_t out_capacity)
+uint32_t command_dispatcher_dispatch(command_message_t* request, char* out_line, uint32_t out_capacity)
 {
     if((request == NULL) || (out_line == NULL) || (out_capacity == 0U))
     {
@@ -62,36 +60,23 @@ uint32_t command_dispatcher_dispatch(command_message_t* request,
             // Unknown wire name: the frame is valid, the command is not.
             if(CMD_UNKNOWN == command)
             {
-                return write_error_frame(request->header.command_name,
-                                         request->header.request_id,
-                                         ERR_UNKNOWN_CMD,
-                                         out_line,
-                                         out_capacity);
+                return write_error_frame(request->header.command_name, request->header.request_id, ERR_UNKNOWN_CMD, out_line, out_capacity);
             }
 
+            command_handler_fn_t handler = command_handler_table[command];
+
             // Known command, no handler yet: firmware work in progress.
-            if(command_handler_table[command] == NULL)
+            if(handler == NULL)
             {
-                return write_error_frame(request->header.command_name,
-                                         request->header.request_id,
-                                         ERR_NOT_IMPLEMENTED,
-                                         out_line,
-                                         out_capacity);
+                return write_error_frame(request->header.command_name, request->header.request_id, ERR_NOT_IMPLEMENTED, out_line, out_capacity);
             }
 
             uint16_t payload_length = 0U;
-            const command_error_t error = command_handler_table[command](request,
-                                                           payload_scratch,
-                                                           (uint16_t)sizeof(payload_scratch),
-                                                           &payload_length);
+            const command_error_t error = handler(request, payload_scratch, (uint16_t)sizeof(payload_scratch), &payload_length);
 
             if(ERR_OK != error)
             {
-                return write_error_frame(request->header.command_name,
-                                         request->header.request_id,
-                                         error,
-                                         out_line,
-                                         out_capacity);
+                return write_error_frame(request->header.command_name, request->header.request_id, error, out_line, out_capacity);
             }
 
             // Success: embed the payload view in the OK frame.
@@ -121,11 +106,7 @@ uint32_t command_dispatcher_dispatch(command_message_t* request,
                 return 0U;
             }
 
-            return write_error_frame(next_name,
-                                    request->header.request_id,
-                                    ERR_BAD_STATE,
-                                    out_line,
-                                    out_capacity);
+            return write_error_frame(next_name, request->header.request_id, ERR_BAD_STATE, out_line, out_capacity);
         }
 
         default:

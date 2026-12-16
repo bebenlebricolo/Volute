@@ -46,7 +46,7 @@ static bool cstring_is_clean(const char* field)
 bool command_encoder_write_response(const response_message_t* const response,
                                     char* const out_line,
                                     const uint32_t out_capacity,
-                                    uint32_t * const out_length)
+                                    uint32_t* const out_length)
 {
     if((response == NULL) || (out_line == NULL) || (out_length == NULL) || (out_capacity == 0U))
     {
@@ -66,18 +66,20 @@ bool command_encoder_write_response(const response_message_t* const response,
     }
 
     // A name or payload carrying a field/line separator would corrupt the frame.
-    if((false == cstring_is_clean(response->header.command_name))
-    || (false == field_is_clean(response->payload, response->payload_length)))
+    if((false == cstring_is_clean(response->header.command_name)) || (false == field_is_clean(response->payload, response->payload_length)))
     {
         return false;
     }
 
     // The payload is a length-delimited view (may not be NUL-terminated): bound it with %.*s.
-    const int written = snprintf(out_line, out_capacity, "%s|%s|%lu|%.*s\n",
+    const int written = snprintf(out_line,
+                                 out_capacity,
+                                 "%s|%s|%lu|%.*s\n",
                                  verb,
                                  response->header.command_name,
                                  response->header.request_id,
-                                 (int)response->payload_length, // Maps with the %.*s -> the .* part restricts the number of characters copied from the %s string (next parameter)
+                                 (int)response->payload_length, // Maps with the %.*s -> the .* part restricts the number of characters copied from
+                                                                // the %s string (next parameter)
                                  response->payload);
 
     if((written < 0) || ((uint32_t)written >= out_capacity))
@@ -89,10 +91,7 @@ bool command_encoder_write_response(const response_message_t* const response,
     return true;
 }
 
-bool command_encoder_write_error(const error_message_t* const error,
-                                 char* const out_line,
-                                 const uint32_t out_capacity,
-                                 uint32_t * const out_length)
+bool command_encoder_write_error(const error_message_t* const error, char* const out_line, const uint32_t out_capacity, uint32_t* const out_length)
 {
     if((error == NULL) || (out_line == NULL) || (out_length == NULL) || (out_capacity == 0U))
     {
@@ -124,11 +123,7 @@ bool command_encoder_write_error(const error_message_t* const error,
         return false;
     }
 
-    const int written = snprintf(out_line, out_capacity, "%s|%s|%lu|%s\n",
-                                 verb,
-                                 error->header.command_name,
-                                 error->header.request_id,
-                                 error_name);
+    const int written = snprintf(out_line, out_capacity, "%s|%s|%lu|%s\n", verb, error->header.command_name, error->header.request_id, error_name);
 
     if((written < 0) || ((uint32_t)written >= out_capacity))
     {
@@ -139,10 +134,7 @@ bool command_encoder_write_error(const error_message_t* const error,
     return true;
 }
 
-bool command_encoder_write_event(const event_message_t* const event,
-                                 char* const out_line,
-                                 const uint32_t out_capacity,
-                                 uint32_t * const out_length)
+bool command_encoder_write_event(const event_message_t* const event, char* const out_line, const uint32_t out_capacity, uint32_t* const out_length)
 {
     if((event == NULL) || (out_line == NULL) || (out_length == NULL) || (out_capacity == 0U))
     {
@@ -162,18 +154,13 @@ bool command_encoder_write_event(const event_message_t* const event,
     }
 
     // A name or payload carrying a field/line separator would corrupt the frame.
-    if((false == cstring_is_clean(event->event_name))
-    || (false == field_is_clean(event->payload, event->payload_length)))
+    if((false == cstring_is_clean(event->event_name)) || (false == field_is_clean(event->payload, event->payload_length)))
     {
         return false;
     }
 
     // Events carry no request id: they are not correlated to any request.
-    const int written = snprintf(out_line, out_capacity, "%s|%s|%.*s\n",
-                                 verb,
-                                 event->event_name,
-                                 (int)event->payload_length,
-                                 event->payload);
+    const int written = snprintf(out_line, out_capacity, "%s|%s|%.*s\n", verb, event->event_name, (int)event->payload_length, event->payload);
 
     if((written < 0) || ((uint32_t)written >= out_capacity))
     {

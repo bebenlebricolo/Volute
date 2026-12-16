@@ -6,8 +6,7 @@
 
 // Single firmware configuration instance, initialized with the firmware defaults
 // (designated initializers: robust to field reordering).
-static config_t instance =
-{
+static config_t instance = {
     .smoothing_window_size = CONFIG_DEFAULT_SMOOTHING_WINDOW_SIZE,
     .smoothing_enabled = true,
     .sensor_refresh_rate = REFRESH_RATE_4HZ,

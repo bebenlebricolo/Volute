@@ -25,7 +25,7 @@ extern "C" {
  */
 typedef struct
 {
-    message_type_t type;       // message type
+    message_type_t type;      // message type
     const char* command_name; // non owning model: pointer to command name
     uint32_t request_id;      // id of the request (used for correlation ids)
 } message_header_t;
@@ -37,9 +37,9 @@ typedef struct
  */
 typedef struct
 {
-    message_header_t header;     // Message header
-    uint32_t args_length;       // Length of arguments buffer
-    char* arguments;            // argument buffer (encoded args with separators)
+    message_header_t header; // Message header
+    uint32_t args_length;    // Length of arguments buffer
+    char* arguments;         // argument buffer (encoded args with separators)
 } command_message_t;
 
 /**
@@ -49,9 +49,9 @@ typedef struct
  */
 typedef struct
 {
-    message_header_t header;     // Message header
-    uint32_t payload_length;    // command payload buffer length
-    char* payload;              // command payload buffer (encoded with separators)
+    message_header_t header; // Message header
+    uint32_t payload_length; // command payload buffer length
+    char* payload;           // command payload buffer (encoded with separators)
 } response_message_t;
 
 /**
@@ -59,8 +59,8 @@ typedef struct
  */
 typedef struct
 {
-    message_header_t header;     // message header
-    command_error_t error_code;  // decoded error code (encoded as a text token on the wire)
+    message_header_t header;    // message header
+    command_error_t error_code; // decoded error code (encoded as a text token on the wire)
 } error_message_t;
 
 /**
@@ -70,10 +70,10 @@ typedef struct
  */
 typedef struct
 {
-    message_type_t type;         // message type (MESSAGE_TYPE_EVENT)
-    const char* event_name;     // non owning model: pointer to the event name
-    char* payload;              // event payload buffer (encoded with separators)
-    uint32_t payload_length;    // payload buffer length
+    message_type_t type;     // message type (MESSAGE_TYPE_EVENT)
+    const char* event_name;  // non owning model: pointer to the event name
+    char* payload;           // event payload buffer (encoded with separators)
+    uint32_t payload_length; // payload buffer length
 } event_message_t;
 
 #ifdef __cplusplus

@@ -15,10 +15,10 @@
 #include <cstdint>
 #include <string.h>
 
+#include "command_dispatcher.h"
+#include "command_encoder.h"
 #include "command_parser.h"
 #include "command_resolver.h"
-#include "command_encoder.h"
-#include "command_dispatcher.h"
 
 #include "config.h"
 
@@ -355,8 +355,7 @@ void test_dispatch_unknown_command(void)
     TEST_ASSERT_TRUE(parse_copy("CMD|NOPE|1|", &msg));
 
     char line[256] = {0};
-    TEST_ASSERT_EQUAL_UINT32(strlen("ERR|NOPE|1|UNKNOWN_CMD\n"),
-                             command_dispatcher_dispatch(&msg, line, sizeof(line)));
+    TEST_ASSERT_EQUAL_UINT32(strlen("ERR|NOPE|1|UNKNOWN_CMD\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
     TEST_ASSERT_EQUAL_STRING("ERR|NOPE|1|UNKNOWN_CMD\n", line);
 }
 
@@ -367,8 +366,7 @@ void test_dispatch_not_implemented(void)
     TEST_ASSERT_TRUE(parse_copy("CMD|CLEAR_MEMORY|2|", &msg));
 
     char line[256] = {0};
-    TEST_ASSERT_EQUAL_UINT32(strlen("ERR|CLEAR_MEMORY|2|NOT_IMPLEMENTED\n"),
-                             command_dispatcher_dispatch(&msg, line, sizeof(line)));
+    TEST_ASSERT_EQUAL_UINT32(strlen("ERR|CLEAR_MEMORY|2|NOT_IMPLEMENTED\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
     TEST_ASSERT_EQUAL_STRING("ERR|CLEAR_MEMORY|2|NOT_IMPLEMENTED\n", line);
 }
 
@@ -378,8 +376,7 @@ void test_dispatch_set_mode(void)
     TEST_ASSERT_TRUE(parse_copy("CMD|SET_MODE|42|server", &msg));
 
     char line[256] = {0};
-    TEST_ASSERT_EQUAL_UINT32(strlen("OK|SET_MODE|42|server\n"),
-                             command_dispatcher_dispatch(&msg, line, sizeof(line)));
+    TEST_ASSERT_EQUAL_UINT32(strlen("OK|SET_MODE|42|server\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
     TEST_ASSERT_EQUAL_STRING("OK|SET_MODE|42|server\n", line);
 
     // The handler applied the mode through the application config module
@@ -387,8 +384,7 @@ void test_dispatch_set_mode(void)
 
     // And back to auto-logging
     TEST_ASSERT_TRUE(parse_copy("CMD|SET_MODE|43|auto", &msg));
-    TEST_ASSERT_EQUAL_UINT32(strlen("OK|SET_MODE|43|auto\n"),
-                             command_dispatcher_dispatch(&msg, line, sizeof(line)));
+    TEST_ASSERT_EQUAL_UINT32(strlen("OK|SET_MODE|43|auto\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
     TEST_ASSERT_EQUAL_INT(AUTO_LOGGING, config_get()->working_mode);
 }
 
@@ -398,8 +394,7 @@ void test_dispatch_set_mode_bad_args(void)
     TEST_ASSERT_TRUE(parse_copy("CMD|SET_MODE|9|fast", &msg));
 
     char line[256] = {0};
-    TEST_ASSERT_EQUAL_UINT32(strlen("ERR|SET_MODE|9|BAD_ARGS\n"),
-                             command_dispatcher_dispatch(&msg, line, sizeof(line)));
+    TEST_ASSERT_EQUAL_UINT32(strlen("ERR|SET_MODE|9|BAD_ARGS\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
     TEST_ASSERT_EQUAL_STRING("ERR|SET_MODE|9|BAD_ARGS\n", line);
 
     // Invalid token: the configuration is left untouched
@@ -412,8 +407,7 @@ void test_dispatch_get_info(void)
     TEST_ASSERT_TRUE(parse_copy("CMD|GET_INFO|1|", &msg));
 
     char line[256] = {0};
-    TEST_ASSERT_EQUAL_UINT32(strlen("OK|GET_INFO|1|PROT=1,FW=0.1.0,HW=PICO\n"),
-                             command_dispatcher_dispatch(&msg, line, sizeof(line)));
+    TEST_ASSERT_EQUAL_UINT32(strlen("OK|GET_INFO|1|PROT=1,FW=0.1.0,HW=PICO\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
     TEST_ASSERT_EQUAL_STRING("OK|GET_INFO|1|PROT=1,FW=0.1.0,HW=PICO\n", line);
 }
 
@@ -423,8 +417,7 @@ void test_dispatch_next_without_session(void)
     TEST_ASSERT_TRUE(parse_copy("NEXT|43", &msg));
 
     char line[256] = {0};
-    TEST_ASSERT_EQUAL_UINT32(strlen("ERR|NEXT|43|BAD_STATE\n"),
-                             command_dispatcher_dispatch(&msg, line, sizeof(line)));
+    TEST_ASSERT_EQUAL_UINT32(strlen("ERR|NEXT|43|BAD_STATE\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
     TEST_ASSERT_EQUAL_STRING("ERR|NEXT|43|BAD_STATE\n", line);
 }
 

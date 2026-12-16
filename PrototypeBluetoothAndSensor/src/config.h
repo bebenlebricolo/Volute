@@ -5,8 +5,8 @@
 extern "C" {
 #endif
 
-#include <stdint.h>
 #include <stdbool.h>
+#include <stdint.h>
 
 /**
  * @brief Default smoothing window size (number of samples).
@@ -21,8 +21,8 @@ extern "C" {
  */
 typedef enum
 {
-  AUTO_LOGGING = 0, // default: log temperature every READ_INTERVAL_MS
-  SERVER_MODE, // log nothing, wait for a request from the Bluetooth (or USB/PC) host
+    AUTO_LOGGING = 0, // default: log temperature every READ_INTERVAL_MS
+    SERVER_MODE,      // log nothing, wait for a request from the Bluetooth (or USB/PC) host
 } working_modes_t;
 
 /**
@@ -31,15 +31,15 @@ typedef enum
  */
 typedef enum
 {
-  REFRESH_RATE_STOPPED = 0, // Default, but never used.
-  REFRESH_RATE_60S,
-  REFRESH_RATE_30S,
-  REFRESH_RATE_20S,
-  REFRESH_RATE_10S,
-  REFRESH_RATE_5S,
-  REFRESH_RATE_1HZ,
-  REFRESH_RATE_2HZ,
-  REFRESH_RATE_4HZ, // max rate of the MAX6675
+    REFRESH_RATE_STOPPED = 0, // Default, but never used.
+    REFRESH_RATE_60S,
+    REFRESH_RATE_30S,
+    REFRESH_RATE_20S,
+    REFRESH_RATE_10S,
+    REFRESH_RATE_5S,
+    REFRESH_RATE_1HZ,
+    REFRESH_RATE_2HZ,
+    REFRESH_RATE_4HZ, // max rate of the MAX6675
 } refresh_rates_t;
 
 /**
@@ -47,17 +47,16 @@ typedef enum
  */
 typedef enum
 {
-  LOGGING_RATE_STOPPED = 0, // Default, but never used.
-  LOGGING_RATE_60S,
-  LOGGING_RATE_30S,
-  LOGGING_RATE_20S,
-  LOGGING_RATE_10S,
-  LOGGING_RATE_5S,
-  LOGGING_RATE_1HZ,
-  LOGGING_RATE_2HZ,
-  LOGGING_RATE_4HZ, // max rate of the MAX6675
+    LOGGING_RATE_STOPPED = 0, // Default, but never used.
+    LOGGING_RATE_60S,
+    LOGGING_RATE_30S,
+    LOGGING_RATE_20S,
+    LOGGING_RATE_10S,
+    LOGGING_RATE_5S,
+    LOGGING_RATE_1HZ,
+    LOGGING_RATE_2HZ,
+    LOGGING_RATE_4HZ, // max rate of the MAX6675
 } auto_logging_rates_t;
-
 
 /**
  * @brief Configuration structure for the application firmware.
@@ -66,11 +65,11 @@ typedef enum
  */
 typedef struct
 {
-    uint8_t smoothing_window_size;                                  // Size of the smoothing window (number of samples)
-    bool smoothing_enabled;                                         // Whether smoothing (sliding window) is enabled or not
-    refresh_rates_t sensor_refresh_rate;                               // Sensor refresh rate in Hz (samples per second)
-    auto_logging_rates_t auto_logging_rate;                             // Logging rate in Hz (samples per second)
-    working_modes_t working_mode;                                      // Current working mode of the logger
+    uint8_t smoothing_window_size;          // Size of the smoothing window (number of samples)
+    bool smoothing_enabled;                 // Whether smoothing (sliding window) is enabled or not
+    refresh_rates_t sensor_refresh_rate;    // Sensor refresh rate in Hz (samples per second)
+    auto_logging_rates_t auto_logging_rate; // Logging rate in Hz (samples per second)
+    working_modes_t working_mode;           // Current working mode of the logger
 } config_t;
 
 /**

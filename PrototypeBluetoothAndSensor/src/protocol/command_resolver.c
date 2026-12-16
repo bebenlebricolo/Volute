@@ -6,8 +6,7 @@
 /**
  * @brief command lookup table implementation
  */
-const char* const command_handler_lookup[CMD_UNKNOWN] =
-{
+const char* const command_handler_lookup[CMD_UNKNOWN] = {
     [CMD_SET_MODE] = "SET_MODE",
     [CMD_GET_STATUS] = "GET_STATUS",
     [CMD_GET_TEMP] = "GET_TEMP",
@@ -30,8 +29,7 @@ const char* const command_handler_lookup[CMD_UNKNOWN] =
 /**
  * @brief message type lookup table implementation
  */
-const char* const message_type_lookup[MESSAGE_TYPE_UNKNOWN] =
-{
+const char* const message_type_lookup[MESSAGE_TYPE_UNKNOWN] = {
     [MESSAGE_TYPE_COMMAND] = "CMD",
     [MESSAGE_TYPE_NEXT] = "NEXT",
     [MESSAGE_TYPE_OK] = "OK",
@@ -45,8 +43,7 @@ const char* const message_type_lookup[MESSAGE_TYPE_UNKNOWN] =
  * without a wire name: an ERR frame always carries an actual error code.
  * Command-specific codes are appended after the sentinel.
  */
-const char* const command_error_lookup[ERROR_UNKNOWN] =
-{
+const char* const command_error_lookup[ERROR_UNKNOWN] = {
     [ERR_BAD_ARGS] = "BAD_ARGS",
     [ERR_BAD_STATE] = "BAD_STATE",
     [ERR_RANGE_LOST] = "RANGE_LOST",
@@ -56,7 +53,7 @@ const char* const command_error_lookup[ERROR_UNKNOWN] =
     [ERR_NOT_IMPLEMENTED] = "NOT_IMPLEMENTED",
 };
 
-bool command_resolver_get_command_name(const command_t command, char const**  name)
+bool command_resolver_get_command_name(const command_t command, char const** name)
 {
     // Reject commands
     if(command >= CMD_UNKNOWN)
@@ -68,17 +65,16 @@ bool command_resolver_get_command_name(const command_t command, char const**  na
     return true;
 }
 
-
 command_t command_resolver_decode_command(const char* name)
 {
     // Linear search
-    for(uint8_t i = CMD_SET_MODE ; i < CMD_UNKNOWN ; i++)
+    for(uint8_t i = CMD_SET_MODE; i < CMD_UNKNOWN; i++)
     {
         const char* candidate = command_handler_lookup[i];
 
         if(strcmp(candidate, name) == 0)
         {
-            return (command_t) i;
+            return (command_t)i;
         }
     }
 
@@ -100,20 +96,20 @@ bool command_resolver_get_message_type_name(const message_type_t type, char cons
 message_type_t command_resolver_decode_message_type(const char* name)
 {
     // Linear search
-    for(uint8_t i = MESSAGE_TYPE_COMMAND ; i < MESSAGE_TYPE_UNKNOWN ; i++)
+    for(uint8_t i = MESSAGE_TYPE_COMMAND; i < MESSAGE_TYPE_UNKNOWN; i++)
     {
         const char* candidate = message_type_lookup[i];
 
         if(strcmp(candidate, name) == 0)
         {
-            return (message_type_t) i;
+            return (message_type_t)i;
         }
     }
 
     return MESSAGE_TYPE_UNKNOWN;
 }
 
-bool command_resolver_get_error_name(const command_error_t error, char const ** name)
+bool command_resolver_get_error_name(const command_error_t error, char const** name)
 {
     // Reject unknown errors and slots without a wire name (success marker, sentinel)
     if((error >= ERROR_UNKNOWN) || (command_error_lookup[error] == NULL))
@@ -128,13 +124,13 @@ bool command_resolver_get_error_name(const command_error_t error, char const ** 
 command_error_t command_resolver_decode_error(const char* name)
 {
     // Linear search
-    for(uint8_t i = ERR_OK ; i < ERROR_UNKNOWN ; i++)
+    for(uint8_t i = ERR_OK; i < ERROR_UNKNOWN; i++)
     {
         const char* candidate = command_error_lookup[i];
 
         if((candidate != NULL) && (strcmp(candidate, name) == 0))
         {
-            return (command_error_t) i;
+            return (command_error_t)i;
         }
     }
 

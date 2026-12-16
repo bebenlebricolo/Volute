@@ -5,8 +5,8 @@
 extern "C" {
 #endif
 
-#include <stdint.h>
 #include <stdbool.h>
+#include <stdint.h>
 
 /**
  * @file line_reader.h
@@ -43,13 +43,15 @@ extern "C" {
  */
 typedef enum
 {
-    LINE_READER_ERROR_OK,                // Buffer was accepted and we reached an end of line, internal line buffer is ready.
-    LINE_READER_ERROR_READ_OK_NO_EOL,    // Buffer was accepted but we haven't reached the end of the line yet (probably a chunked message)
-    LINE_READER_ERROR_TOO_LONG,          // Either incoming buffer is too long or the current line is too big (when reassembled from multiple messages): the line is discarded and the reader resynchronizes on the next '\n' (never truncated)
-    LINE_READER_ERROR_INVALID,           // Invalid line structure: byte >= 0x80 (reserved binary-frame magic), embedded '\0', or an isolated '\r'; the line is discarded and the stream resynchronizes on the next '\n'
-    LINE_READER_ERROR_NULL_POINTER,      // One or more pointer parameters are NULL
-    LINE_READER_ERROR_INSTANCE_NOT_FOUND,// Given handle is out of range or was not registered (see line_reader_register_handle)
-    LINE_READER_ERROR_UNKNOWN,           // Unknown internal issue
+    LINE_READER_ERROR_OK,             // Buffer was accepted and we reached an end of line, internal line buffer is ready.
+    LINE_READER_ERROR_READ_OK_NO_EOL, // Buffer was accepted but we haven't reached the end of the line yet (probably a chunked message)
+    LINE_READER_ERROR_TOO_LONG, // Either incoming buffer is too long or the current line is too big (when reassembled from multiple messages): the
+                                // line is discarded and the reader resynchronizes on the next '\n' (never truncated)
+    LINE_READER_ERROR_INVALID,  // Invalid line structure: byte >= 0x80 (reserved binary-frame magic), embedded '\0', or an isolated '\r'; the line is
+                                // discarded and the stream resynchronizes on the next '\n'
+    LINE_READER_ERROR_NULL_POINTER,       // One or more pointer parameters are NULL
+    LINE_READER_ERROR_INSTANCE_NOT_FOUND, // Given handle is out of range or was not registered (see line_reader_register_handle)
+    LINE_READER_ERROR_UNKNOWN,            // Unknown internal issue
 } line_reader_error_t;
 
 /**
@@ -63,7 +65,7 @@ typedef uint8_t line_reader_handle_t;
  *  LINE_READER_INVALID_HANDLE when the pool is full
  * @return true on success, false when the pool is full or handle is NULL
  */
-bool line_reader_register_handle(line_reader_handle_t * handle);
+bool line_reader_register_handle(line_reader_handle_t* handle);
 
 /**
  * @brief Releases a previously registered instance (frees its slot and resets its state).
@@ -100,12 +102,13 @@ void line_reader_release_handle(const line_reader_handle_t handle);
  * @return line_reader_error_t:
  *  - LINE_READER_ERROR_OK            : a line termination character was found (internal line buffer is ready to be read)
  *  - LINE_READER_ERROR_READ_OK_NO_EOL: chunk was accepted but no line termination character was found yet (keep feeding chunks)
- *  - LINE_READER_ERROR_TOO_LONG      : the reassembled command would exceed LINE_READER_MAX_LINE_LENGTH: it is discarded and the reader keeps discarding until the next '\n' (resync), the line is never truncated.
+ *  - LINE_READER_ERROR_TOO_LONG      : the reassembled command would exceed LINE_READER_MAX_LINE_LENGTH: it is discarded and the reader keeps
+ * discarding until the next '\n' (resync), the line is never truncated.
  *  - LINE_READER_ERROR_INVALID       : invalid character (byte >= 0x80, embedded '\0', isolated '\r'); same discard + resync as TOO_LONG
  *  - LINE_READER_ERROR_NULL_POINTER  : buffer is NULL
  *  - LINE_READER_ERROR_INSTANCE_NOT_FOUND : bad handle
  */
-line_reader_error_t line_reader_read_buffer(const line_reader_handle_t handle, const char * const buffer, uint32_t buffer_length);
+line_reader_error_t line_reader_read_buffer(const line_reader_handle_t handle, const char* const buffer, uint32_t buffer_length);
 
 /**
  * @brief Siphons the complete line out of the internal ring buffer and resets the reader.
@@ -123,7 +126,7 @@ line_reader_error_t line_reader_read_buffer(const line_reader_handle_t handle, c
  * @return LINE_READER_ERROR_OK, LINE_READER_ERROR_UNKNOWN if no complete line is pending,
  *  or INSTANCE_NOT_FOUND / NULL_POINTER on bad arguments
  */
-line_reader_error_t line_reader_get_full_line(const line_reader_handle_t handle, char ** line, uint32_t * const line_length);
+line_reader_error_t line_reader_get_full_line(const line_reader_handle_t handle, char** line, uint32_t* const line_length);
 
 #ifdef __cplusplus
 }

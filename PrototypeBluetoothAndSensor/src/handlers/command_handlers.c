@@ -14,10 +14,7 @@
 #define VOLUTE_FIRMWARE_VERSION "0.1.0"
 #define VOLUTE_HARDWARE_NAME "PICO"
 
-command_error_t cmd_get_info(const command_message_t* request,
-                            char* payload,
-                            uint16_t payload_capacity,
-                            uint16_t* payload_length)
+command_error_t cmd_get_info(const command_message_t* request, char* payload, uint16_t payload_capacity, uint16_t* payload_length)
 {
     (void)request;
 
@@ -36,10 +33,7 @@ command_error_t cmd_get_info(const command_message_t* request,
     return ERR_OK;
 }
 
-command_error_t cmd_set_mode(const command_message_t* request,
-                            char* payload,
-                            uint16_t payload_capacity,
-                            uint16_t* payload_length)
+command_error_t cmd_set_mode(const command_message_t* request, char* payload, uint16_t payload_capacity, uint16_t* payload_length)
 {
     // Pre-wired dependency: the config module owns the single firmware instance.
     config_t* config = config_get();

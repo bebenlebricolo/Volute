@@ -32,10 +32,7 @@ extern const command_handler_fn_t command_handler_table[CMD_UNKNOWN];
  * Payload grammar: PROT=<n>,FW=<version>,HW=<name>
  * @return ERR_OK
  */
-command_error_t cmd_get_info(const command_message_t* request,
-                            char* payload,
-                            uint16_t payload_capacity,
-                            uint16_t* payload_length);
+command_error_t cmd_get_info(const command_message_t* request, char* payload, uint16_t payload_capacity, uint16_t* payload_length);
 
 /**
  * @brief CMD_SET_MODE handler: switches the working mode (auto-logging or client/server).
@@ -45,10 +42,7 @@ command_error_t cmd_get_info(const command_message_t* request,
  *  subsystem yet, nothing to kill so far.
  * @return ERR_OK, or ERR_BAD_ARGS on unknown mode token
  */
-command_error_t cmd_set_mode(const command_message_t* request,
-                            char* payload,
-                            uint16_t payload_capacity,
-                            uint16_t* payload_length);
+command_error_t cmd_set_mode(const command_message_t* request, char* payload, uint16_t payload_capacity, uint16_t* payload_length);
 
 #ifdef __cplusplus
 }

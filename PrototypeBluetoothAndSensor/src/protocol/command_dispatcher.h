@@ -19,6 +19,7 @@ extern "C" {
 #define COMMAND_DISPATCHER_PAYLOAD_SIZE (192U)
 #define COMMAND_DISPATCHER_RESPONSE_PAYLOAD_SIZE (COMMAND_DISPATCHER_PAYLOAD_SIZE + 64U)
 
+// clang-format off
 /**
  * @brief Command handler contract.
  * Handlers are application-layer components: each of them is pre-wired to the application
@@ -36,9 +37,10 @@ extern "C" {
  *  command_error_t otherwise (the dispatcher encodes the ERR frame).
  */
 typedef command_error_t (*command_handler_fn_t)(const command_message_t* request,
-                                             char* payload,
-                                             uint16_t payload_capacity,
-                                             uint16_t* payload_length);
+                                                char* payload,
+                                                uint16_t payload_capacity,
+                                                uint16_t* payload_length);
+// clang-format on
 
 /**
  * @brief Handles one parsed request and encodes the response line, transport-ready.
@@ -62,9 +64,7 @@ typedef command_error_t (*command_handler_fn_t)(const command_message_t* request
  *  drops the request: the parser guarantees that malformed frames never reach this
  *  function, so a real request never goes unanswered without an encoded ERR frame.
  */
-uint32_t command_dispatcher_dispatch(command_message_t* request,
-                                     char* out_line,
-                                     uint32_t out_capacity);
+uint32_t command_dispatcher_dispatch(command_message_t* request, char* out_line, uint32_t out_capacity);
 
 #ifdef __cplusplus
 }

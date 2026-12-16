@@ -5,9 +5,9 @@
 extern "C" {
 #endif
 
-#include <stdint.h>
-#include <stddef.h>
 #include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
 
 /**
  * @file this debug line reader is used to parse incoming (partial) RX buffers (either USB, Bluetooth SPP classic, or BLE GATT)
@@ -19,8 +19,8 @@ extern "C" {
  */
 #define DEBUG_LINE_READER_MAX_BUFFER_LENGTH (128U)
 
-typedef size_t (*print_func_t)(const char* buffer);                  // Used to map to Serial.print()
-typedef size_t (*println_func_t)(const char* buffer);                // Used to map to Serial.println()
+typedef size_t (*print_func_t)(const char* buffer);                // Used to map to Serial.print()
+typedef size_t (*println_func_t)(const char* buffer);              // Used to map to Serial.println()
 typedef size_t (*write_func_t)(const char* buffer, size_t length); // Used to map to Serial.write()
 
 /**
@@ -40,9 +40,9 @@ typedef struct
  */
 typedef enum
 {
-    DEBUG_READER_ERROR_OK,                // Buffer was accepted and we reached at least one end of message
-    DEBUG_READER_ERROR_ARG,               // Invalid arguments.
-    DEBUG_READER_ERROR_READ_OK_NO_EOL,    // Buffer was accepted but we haven't reached the end of the end of a message yet.
+    DEBUG_READER_ERROR_OK,             // Buffer was accepted and we reached at least one end of message
+    DEBUG_READER_ERROR_ARG,            // Invalid arguments.
+    DEBUG_READER_ERROR_READ_OK_NO_EOL, // Buffer was accepted but we haven't reached the end of the end of a message yet.
 
     /**
      * @brief Buffer was accepted, but the incoming data stream is too
@@ -50,14 +50,14 @@ typedef enum
      * As a consequence, the partial internal line buffer has been flushed using the provided printing functions.
      */
     DEBUG_READER_ERROR_READ_OK_FLUSHED,
-    DEBUG_READER_ERROR_UNKNOWN,           // Unknown internal issue
+    DEBUG_READER_ERROR_UNKNOWN, // Unknown internal issue
 } debug_reader_error_t;
 
 /**
  * @brief Used to configure the debug line reader
  * @param config configuration of the printxx functions
  */
-void debug_line_reader_init(const debug_reader_config_t * config);
+void debug_line_reader_init(const debug_reader_config_t* config);
 
 /**
  * @brief Read/accumulate bytes in the internal line buffer and flush complete messages if input data
@@ -80,14 +80,14 @@ void debug_line_reader_init(const debug_reader_config_t * config);
  */
 debug_reader_error_t debug_line_reader_read_buffer(char* buffer, uint16_t length);
 
-
 /**
  * @brief Flushes all pending messages from the internal buffer (including incomplete ones) and clears
  * the internal memory.
  * When a partial message is written out, an optional trailing message can also be printed out to indicate the
  * truncating (see the warn parameter).
  *
- * @param[in] warn : when set, this function will produce a trailing message indicating that the last printed part comes from a partially received message.
+ * @param[in] warn : when set, this function will produce a trailing message indicating that the last printed part comes from a partially received
+ * message.
  * @return total characters count that were read and flushed.
  */
 uint8_t debug_line_reader_flush_all(bool warn);

@@ -1,7 +1,7 @@
 #include "debug_line_reader.h"
 
-#include <string.h>
 #include <stdbool.h>
+#include <string.h>
 
 #define EOL (0x00)
 #define ETX (0x03)
@@ -18,18 +18,12 @@ typedef struct
      */
     char buffer[DEBUG_LINE_READER_MAX_BUFFER_LENGTH];
     uint8_t capacity;
-    uint8_t write_cursor; // Indicates the current read/write position of the internal buffer (after a write, write_cursor is moved by one, so its pointing to the next char in line to be edited.)
+    uint8_t write_cursor; // Indicates the current read/write position of the internal buffer (after a write, write_cursor is moved by one, so its
+                          // pointing to the next char in line to be edited.)
     uint8_t read_cursor;  // Used to record the last end position of the last read. This is used when flushing data out.
 } internal_state_t;
 
-
-static internal_state_t state =
-{
-    .buffer = {0},
-    .capacity = 0,
-    .write_cursor = 0,
-    .read_cursor = 0
-};
+static internal_state_t state = {.buffer = {0}, .capacity = 0, .write_cursor = 0, .read_cursor = 0};
 
 void debug_line_reader_init(const debug_reader_config_t* p_config)
 {
@@ -66,8 +60,7 @@ static bool write_at_cursor(const char current)
 
     // Signal we need to empty the buffer
     // Or that we found an end of message that needs to be flushed out now !
-    if(state.capacity >= DEBUG_LINE_READER_MAX_BUFFER_LENGTH
-    || current == '\0')
+    if(state.capacity >= DEBUG_LINE_READER_MAX_BUFFER_LENGTH || current == '\0')
     {
         return true;
     }
@@ -87,9 +80,7 @@ static uint8_t flush_until_end_of_message()
     uint8_t index = state.read_cursor;
 
     bool end_of_message_found = false;
-    while(printed_chars < DEBUG_LINE_READER_MAX_BUFFER_LENGTH
-        && false == end_of_message_found
-        && printed_chars < state.capacity)
+    while(printed_chars < DEBUG_LINE_READER_MAX_BUFFER_LENGTH && false == end_of_message_found && printed_chars < state.capacity)
     {
         char current = state.buffer[index];
 
@@ -131,8 +122,7 @@ uint8_t debug_line_reader_flush_all(bool warn)
     uint8_t printed_chars = 0;
     uint8_t index = state.read_cursor;
 
-    while(printed_chars < state.capacity
-        && printed_chars < DEBUG_LINE_READER_MAX_BUFFER_LENGTH)
+    while(printed_chars < state.capacity && printed_chars < DEBUG_LINE_READER_MAX_BUFFER_LENGTH)
     {
         char current = state.buffer[index];
 
@@ -160,9 +150,7 @@ uint8_t debug_line_reader_flush_all(bool warn)
         config.write(out_buf, printed_chars);
 
         // Indicate the end of the buffer with a partial message
-        if(printed_chars > 0
-            && out_buf[printed_chars - 1] != '\n'
-            && true == warn)
+        if(printed_chars > 0 && out_buf[printed_chars - 1] != '\n' && true == warn)
         {
             char additional_msg[] = "[... Partial message]\n";
             config.write(additional_msg, sizeof(additional_msg) - 1U); // Discard trailing \0
@@ -177,7 +165,7 @@ uint8_t debug_line_reader_flush_all(bool warn)
 
 debug_reader_error_t debug_line_reader_read_buffer(char* buffer, uint16_t length)
 {
-    if (NULL == buffer)
+    if(NULL == buffer)
     {
         return DEBUG_READER_ERROR_ARG;
     }
@@ -188,7 +176,7 @@ debug_reader_error_t debug_line_reader_read_buffer(char* buffer, uint16_t length
 
     // Write to internal buffer and decode on-the-fly
     // All incoming chars will either be treated or sunk
-    for(uint16_t i = 0 ; i < length ; i++)
+    for(uint16_t i = 0; i < length; i++)
     {
         char current = buffer[i];
 

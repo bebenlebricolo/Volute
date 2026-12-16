@@ -19,16 +19,16 @@
 typedef struct
 {
     // Ring buffer accumulating the in-progress command.
-    char     buffer[LINE_READER_MAX_LINE_LENGTH];
-    uint8_t  capacity;     // number of valid bytes in the ring (full when == MAX)
-    uint8_t  write_cursor;  // next cell to write
-    uint8_t  read_cursor;   // first unread cell
-    bool     pending_cr;   // a '\r' was seen but not yet followed by '\n' (CRLF swallow)
-    bool     discarding;   // resync mode after TOO_LONG/INVALID: drop everything until the next '\n'
-    bool     line_ready;   // a complete command is held in the ring, waiting for line_reader_get_full_line()
-    bool     used;         // slot registered via line_reader_register_handle()
-    char     line[LINE_READER_MAX_LINE_LENGTH + 1U]; // +1: NUL terminator expected by the parser
-    uint32_t line_length;  // current fill of `line`
+    char buffer[LINE_READER_MAX_LINE_LENGTH];
+    uint8_t capacity;                            // number of valid bytes in the ring (full when == MAX)
+    uint8_t write_cursor;                        // next cell to write
+    uint8_t read_cursor;                         // first unread cell
+    bool pending_cr;                             // a '\r' was seen but not yet followed by '\n' (CRLF swallow)
+    bool discarding;                             // resync mode after TOO_LONG/INVALID: drop everything until the next '\n'
+    bool line_ready;                             // a complete command is held in the ring, waiting for line_reader_get_full_line()
+    bool used;                                   // slot registered via line_reader_register_handle()
+    char line[LINE_READER_MAX_LINE_LENGTH + 1U]; // +1: NUL terminator expected by the parser
+    uint32_t line_length;                        // current fill of `line`
 } line_reader_state_t;
 
 // Reader instances, each one is isolated in memory
@@ -39,7 +39,7 @@ static bool instance_valid(const line_reader_handle_t handle)
     return (handle < LINE_READER_MAX_INSTANCES) && instances[handle].used;
 }
 
-static void reset_ring(line_reader_state_t * const reader)
+static void reset_ring(line_reader_state_t* const reader)
 {
     reader->capacity = 0U;
     reader->write_cursor = 0U;
@@ -47,7 +47,7 @@ static void reset_ring(line_reader_state_t * const reader)
     reader->pending_cr = false;
 }
 
-static void reset_state(line_reader_state_t * const reader)
+static void reset_state(line_reader_state_t* const reader)
 {
     reset_ring(reader);
     reader->discarding = false;
@@ -56,7 +56,7 @@ static void reset_state(line_reader_state_t * const reader)
     reader->line[0] = '\0';
 }
 
-bool line_reader_register_handle(line_reader_handle_t * handle)
+bool line_reader_register_handle(line_reader_handle_t* handle)
 {
     if(NULL == handle)
     {
@@ -93,7 +93,7 @@ void line_reader_release_handle(const line_reader_handle_t handle)
  * @return true  : ring is full, the in-progress command is overlong (nothing was written)
  * @return false : character was accepted
  */
-static bool write_at_cursor(line_reader_state_t * const reader, const char current)
+static bool write_at_cursor(line_reader_state_t* const reader, const char current)
 {
     if(reader->capacity >= LINE_READER_MAX_LINE_LENGTH)
     {
@@ -112,7 +112,7 @@ static bool write_at_cursor(line_reader_state_t * const reader, const char curre
  * ring: one command at a time, the rest of the buffer is drained (bytes chained after the
  * terminating '\n' were already dropped when the command completed).
  */
-static void siphon_line(line_reader_state_t * const reader)
+static void siphon_line(line_reader_state_t* const reader)
 {
     uint8_t index = reader->read_cursor;
     uint32_t len = 0U;
@@ -130,7 +130,7 @@ static void siphon_line(line_reader_state_t * const reader)
     reader->line_ready = false;
 }
 
-line_reader_error_t line_reader_read_buffer(const line_reader_handle_t handle, const char * const buffer, uint32_t buffer_length)
+line_reader_error_t line_reader_read_buffer(const line_reader_handle_t handle, const char* const buffer, uint32_t buffer_length)
 {
     if(false == instance_valid(handle))
     {
@@ -142,7 +142,7 @@ line_reader_error_t line_reader_read_buffer(const line_reader_handle_t handle, c
         return LINE_READER_ERROR_NULL_POINTER;
     }
 
-    line_reader_state_t * const reader = &instances[handle];
+    line_reader_state_t* const reader = &instances[handle];
     line_reader_error_t result = LINE_READER_ERROR_READ_OK_NO_EOL;
 
     // A command was ready but never siphoned by the client: drop it (one command at a time).
@@ -223,7 +223,7 @@ line_reader_error_t line_reader_read_buffer(const line_reader_handle_t handle, c
     return result;
 }
 
-line_reader_error_t line_reader_get_full_line(const line_reader_handle_t handle, char ** line, uint32_t * const line_length)
+line_reader_error_t line_reader_get_full_line(const line_reader_handle_t handle, char** line, uint32_t* const line_length)
 {
     if(false == instance_valid(handle))
     {
@@ -235,7 +235,7 @@ line_reader_error_t line_reader_get_full_line(const line_reader_handle_t handle,
         return LINE_READER_ERROR_NULL_POINTER;
     }
 
-    line_reader_state_t * const reader = &instances[handle];
+    line_reader_state_t* const reader = &instances[handle];
     if(false == reader->line_ready)
     {
         // No complete command pending (get_full_line called without a LINE_READER_ERROR_OK).

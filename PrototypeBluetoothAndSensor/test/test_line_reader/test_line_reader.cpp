@@ -11,8 +11,8 @@
 
 #include <unity.h>
 
-#include <stdint.h>
 #include <stdbool.h>
+#include <stdint.h>
 #include <string.h>
 
 #include "line_reader.h"
@@ -20,7 +20,7 @@
 void setUp(void)
 {
     // Release every pool slot so each test starts with a clean pool.
-    for (uint8_t i = 0U; i < LINE_READER_MAX_INSTANCES; i++)
+    for(uint8_t i = 0U; i < LINE_READER_MAX_INSTANCES; i++)
     {
         line_reader_release_handle(i);
     }
@@ -54,14 +54,11 @@ void test_register_release_and_pool_exhaustion(void)
     line_reader_release_handle(h1);
 
     // Out-of-range / released handles are rejected everywhere.
-    TEST_ASSERT_EQUAL(LINE_READER_ERROR_INSTANCE_NOT_FOUND,
-                      line_reader_read_buffer(LINE_READER_MAX_INSTANCES, "A\n", 2));
-    TEST_ASSERT_EQUAL(LINE_READER_ERROR_INSTANCE_NOT_FOUND,
-                      line_reader_read_buffer(h1, "A\n", 2)); // h1 was released
+    TEST_ASSERT_EQUAL(LINE_READER_ERROR_INSTANCE_NOT_FOUND, line_reader_read_buffer(LINE_READER_MAX_INSTANCES, "A\n", 2));
+    TEST_ASSERT_EQUAL(LINE_READER_ERROR_INSTANCE_NOT_FOUND, line_reader_read_buffer(h1, "A\n", 2)); // h1 was released
     char* line = NULL;
     uint32_t len = 0;
-    TEST_ASSERT_EQUAL(LINE_READER_ERROR_INSTANCE_NOT_FOUND,
-                      line_reader_get_full_line(h1, &line, &len));
+    TEST_ASSERT_EQUAL(LINE_READER_ERROR_INSTANCE_NOT_FOUND, line_reader_get_full_line(h1, &line, &len));
 
     TEST_ASSERT_TRUE(line_reader_register_handle(&h3)); // freed slot is reusable
     TEST_ASSERT_EQUAL(h1, h3);
@@ -93,8 +90,7 @@ void test_simple_command_in_one_chunk(void)
     char* line = NULL;
     uint32_t len = 0;
 
-    TEST_ASSERT_EQUAL(LINE_READER_ERROR_OK,
-                      line_reader_read_buffer(h, "CMD|GET_TEMP|7|\n", 16));
+    TEST_ASSERT_EQUAL(LINE_READER_ERROR_OK, line_reader_read_buffer(h, "CMD|GET_TEMP|7|\n", 16));
     TEST_ASSERT_EQUAL(LINE_READER_ERROR_OK, line_reader_get_full_line(h, &line, &len));
     TEST_ASSERT_EQUAL_STRING("CMD|GET_TEMP|7|", line);
     TEST_ASSERT_EQUAL_UINT32(15U, len);
@@ -215,14 +211,14 @@ void test_two_cr_in_a_row_is_invalid(void)
 void test_high_bit_byte_is_invalid(void)
 {
     line_reader_handle_t h = register_test_handle();
-    char chunk[] = { 'A', (char)0x80, '\n' };
+    char chunk[] = {'A', (char)0x80, '\n'};
     TEST_ASSERT_EQUAL(LINE_READER_ERROR_INVALID, line_reader_read_buffer(h, chunk, sizeof(chunk)));
 }
 
 void test_embedded_nul_is_invalid(void)
 {
     line_reader_handle_t h = register_test_handle();
-    char chunk[] = { 'A', '\0', '\n' };
+    char chunk[] = {'A', '\0', '\n'};
     TEST_ASSERT_EQUAL(LINE_READER_ERROR_INVALID, line_reader_read_buffer(h, chunk, sizeof(chunk)));
 }
 
@@ -233,7 +229,7 @@ void test_resync_within_same_chunk_recovers_later_command(void)
     uint32_t len = 0;
 
     // Garbage line, then a valid command in the SAME chunk: the valid one wins.
-    char chunk[] = { 'A', (char)0x80, 'B', '\n', 'O', 'K', '\n' };
+    char chunk[] = {'A', (char)0x80, 'B', '\n', 'O', 'K', '\n'};
     TEST_ASSERT_EQUAL(LINE_READER_ERROR_OK, line_reader_read_buffer(h, chunk, sizeof(chunk)));
     TEST_ASSERT_EQUAL(LINE_READER_ERROR_OK, line_reader_get_full_line(h, &line, &len));
     TEST_ASSERT_EQUAL_STRING("OK", line);
@@ -252,8 +248,7 @@ void test_command_at_exactly_max_length_is_accepted(void)
 
     char* line = NULL;
     uint32_t len = 0;
-    TEST_ASSERT_EQUAL(LINE_READER_ERROR_OK,
-                      line_reader_read_buffer(h, chunk, sizeof(chunk)));
+    TEST_ASSERT_EQUAL(LINE_READER_ERROR_OK, line_reader_read_buffer(h, chunk, sizeof(chunk)));
     TEST_ASSERT_EQUAL(LINE_READER_ERROR_OK, line_reader_get_full_line(h, &line, &len));
     TEST_ASSERT_EQUAL_UINT32(LINE_READER_MAX_LINE_LENGTH, len);
     TEST_ASSERT_EQUAL_UINT8('A', line[0]);
@@ -268,8 +263,7 @@ void test_overlong_command_is_discarded_and_resyncs_on_next_chunk(void)
 
     char big[LINE_READER_MAX_LINE_LENGTH + 1];
     memset(big, 'X', sizeof(big)); // 129 bytes, no '\n'
-    TEST_ASSERT_EQUAL(LINE_READER_ERROR_TOO_LONG,
-                      line_reader_read_buffer(h, big, sizeof(big)));
+    TEST_ASSERT_EQUAL(LINE_READER_ERROR_TOO_LONG, line_reader_read_buffer(h, big, sizeof(big)));
 
     // Resync: the next '\n' only ends the discarded garbage.
     TEST_ASSERT_EQUAL(LINE_READER_ERROR_READ_OK_NO_EOL, line_reader_read_buffer(h, "\n", 1));
@@ -294,8 +288,7 @@ void test_overlong_then_valid_in_same_chunk(void)
     chunk[LINE_READER_MAX_LINE_LENGTH + 3] = 'K';
     chunk[LINE_READER_MAX_LINE_LENGTH + 4] = '\n';
 
-    TEST_ASSERT_EQUAL(LINE_READER_ERROR_OK,
-                      line_reader_read_buffer(h, chunk, sizeof(chunk)));
+    TEST_ASSERT_EQUAL(LINE_READER_ERROR_OK, line_reader_read_buffer(h, chunk, sizeof(chunk)));
     TEST_ASSERT_EQUAL(LINE_READER_ERROR_OK, line_reader_get_full_line(h, &line, &len));
     TEST_ASSERT_EQUAL_STRING("OK", line);
 }

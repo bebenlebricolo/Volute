@@ -25,7 +25,7 @@ AllowShortFunctionsOnASingleLine: Empty
 BreakBeforeBraces: Custom
 AlignEscapedNewlines: Right
 AlignTrailingComments: Always
-AlignConsecutiveDeclarations: true
+AlignConsecutiveDeclarations: false
 # Volute override: assignments are NOT column-aligned in the Volute C code
 AlignConsecutiveAssignments: false
 
@@ -49,3 +49,7 @@ SpaceBeforeParens: Never
 # For C++ only
 AccessModifierOffset: -4
 IndentAccessModifiers: false
+
+# Volute override: keep "static uint32_t func(" on one line; break on parameters, one per line
+PenaltyReturnTypeOnItsOwnLine: 10000
+...

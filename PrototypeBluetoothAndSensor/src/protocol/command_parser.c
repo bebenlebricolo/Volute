@@ -19,7 +19,7 @@
  * @param[out] out_value parsed value (only meaningful when the function returns true)
  * @return true when the whole token is a valid decimal number
  */
-static bool parse_u32(const char* token, uint32_t * const out_value)
+static bool parse_u32(const char* token, uint32_t* const out_value)
 {
     if((token == NULL) || (token[0] == '\0'))
     {
@@ -126,8 +126,7 @@ bool command_parser_parse_message(char* buffer, uint32_t buffer_length, command_
             out_message->header.request_id = request_id;
 
             // Three fields only: the arguments view points at the final terminator (empty args).
-            out_message->arguments = (4U == field_count) ? fields[3]
-                                                        : (fields[2] + strlen(fields[2]) + 1U);
+            out_message->arguments = (4U == field_count) ? fields[3] : (fields[2] + strlen(fields[2]) + 1U);
             out_message->args_length = (uint32_t)strlen(out_message->arguments);
             return true;
         }
