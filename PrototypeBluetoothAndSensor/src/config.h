@@ -21,8 +21,9 @@ extern "C" {
  */
 typedef enum
 {
-    AUTO_LOGGING = 0, // default: log temperature every READ_INTERVAL_MS
-    SERVER_MODE,      // log nothing, wait for a request from the Bluetooth (or USB/PC) host
+    MODE_AUTO_LOGGING = 0,  // default: log temperature every READ_INTERVAL_MS
+    MODE_SERVER,            // log nothing, wait for a request from the Bluetooth (or USB/PC) host
+    MODE_UNKNOWN,           // used as an enum fallback value
 } working_modes_t;
 
 /**
@@ -43,7 +44,7 @@ typedef enum
 } refresh_rates_t;
 
 /**
- * @brief Used to configure the logging rates (samples per second) for the logger in AUTO_LOGGING mode.
+ * @brief Used to configure the logging rates (samples per second) for the logger in MODE_AUTO_LOGGING mode.
  */
 typedef enum
 {

@@ -11,7 +11,7 @@ static config_t instance = {
     .smoothing_enabled = true,
     .sensor_refresh_rate = REFRESH_RATE_4HZ,
     .auto_logging_rate = LOGGING_RATE_1HZ,
-    .working_mode = AUTO_LOGGING,
+    .working_mode = MODE_AUTO_LOGGING,
 };
 
 config_t* config_get(void)

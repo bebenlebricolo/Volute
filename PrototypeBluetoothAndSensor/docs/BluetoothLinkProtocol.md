@@ -78,6 +78,11 @@ EVT|<NAME>|<PAYLOAD>          device → client (spontaneous event/telemetry)
   A `NEXT` arriving with no open session is answered `ERR|NEXT|<SEQ>|BAD_STATE`.
 * Fields are separated by a single `|` (0x7C). Payloads use `,` (0x2C) as their internal
   separator and `;` (0x3B) as their record separator.
+* Payloads are flat `key=value` pairs — no nested/JSON-like structures, since a `,` inside
+  braces would be ambiguous to a delimiter-based parser.
+* Token comparison is case-insensitive: command names, keywords and enum tokens (`AUTO`,
+  `4HZ`, ...) are matched case-insensitively by the device. Clients SHOULD send the
+  canonical uppercase form; responses always use it.
 
 ## Frame limits
 
@@ -132,7 +137,7 @@ favors compact forms over their (more verbose) enum counterparts.
 |---|---|---|---|
 | `GET_INFO` | client → device | — | `PROT=<n>,FW=<version>,HW=<name>` |
 | `SET_MODE` | client → device | `auto` \| `server` | the new mode token |
-| `GET_STATUS` | client → device | — | status tokens (see Status events) |
+| `GET_STATUS` | client → device | — | flat status, e.g. `MODE=AUTO,TEMP1_RATE=4HZ,TEMP2_RATE=4HZ,TEMP1_WINDOW=5,TEMP2_WINDOW=5,TEMP1_SMOOTH=1,TEMP2_SMOOTH=0` |
 | `GET_TEMP` | client → device | — | `p1=<°C>,p2=<°C>` |
 | `GET_TEMP_UNCAL` | client → device | — | `p1=<°C>,p2=<°C>` |
 | `SET_TEMP_CAL` | client → device | `probe,temp` | applied values |
@@ -153,8 +158,10 @@ Notes:
 * Mode-dependent commands (`GET_LOG_RATE`, `GET_TEMP_SAMPLE`, `GET_TEMP_RANGE`, ...) return
   `ERR|<NAME>|<SEQ>|BAD_STATE` when called in the wrong working mode.
 * `SET_MODE` MUST terminate any active paginated transfer session.
+* SET/CANCEL commands answer `OK|<NAME>|<SEQ>` with an empty payload; the payload carries a
+  value only when the device echoes an applied/normalized value (e.g. `OK|SET_MODE|<SEQ>|AUTO`).
 
-## Sample addressing (SERVER_MODE)
+## Sample addressing (MODE_SERVER)
 
 Three addressing styles for `GET_TEMP_SAMPLE` / `GET_TEMP_RANGE` (exact tokens TBD):
 * by timestamp: `ts=<1/4 s unit>`,
@@ -201,11 +208,11 @@ reconnects starts a new query.
 
 # Events
 
-Spontaneous telemetry sent by the device in AUTO_LOGGING mode (and any other mode for status
+Spontaneous telemetry sent by the device in MODE_AUTO_LOGGING mode (and any other mode for status
 events). Same line discipline, first field `EVT`:
 
 ```
-EVT|TEMP|<t>,<p1>,<p2>            periodic temperatures (AUTO_LOGGING)
+EVT|TEMP|<t>,<p1>,<p2>            periodic temperatures (MODE_AUTO_LOGGING)
 EVT|BUTTON|<t>,<pressed|released>
 EVT|PROBE|<probe>,<connected|lost>
 ```

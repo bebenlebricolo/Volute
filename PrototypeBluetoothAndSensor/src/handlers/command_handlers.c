@@ -3,10 +3,15 @@
 // are C too): the handler table in command_handler_table.c references them directly.
 
 #include "command_handlers.h"
-
 #include "config.h"
-
 #include <string.h>
+
+const char* mode_lookup[MODE_UNKNOWN] =
+{
+    [MODE_AUTO_LOGGING] = "AUTO",
+    [MODE_SERVER] = "SERVER"
+};
+
 
 // Identity of the protocol/firmware pair (see the CMD_GET_INFO entry of the protocol doc).
 // String macros carry no parentheses: they must concatenate with adjacent literals.
@@ -40,15 +45,15 @@ command_error_t cmd_set_mode(const command_message_t* request, char* payload, ui
 
     // Args grammar: auto | server (see the protocol doc)
     const char* applied_token = NULL;
-    if(0 == strcmp(request->arguments, "auto"))
+    if(0 == strcasecmp(request->arguments, mode_lookup[MODE_AUTO_LOGGING]))
     {
-        config->working_mode = AUTO_LOGGING;
-        applied_token = "auto";
+        config->working_mode = MODE_AUTO_LOGGING;
+        applied_token = mode_lookup[config->working_mode];
     }
-    else if(0 == strcmp(request->arguments, "server"))
+    else if(0 == strcasecmp(request->arguments, mode_lookup[MODE_SERVER]))
     {
-        config->working_mode = SERVER_MODE;
-        applied_token = "server";
+        config->working_mode = MODE_SERVER;
+        applied_token = mode_lookup[config->working_mode];
     }
     else
     {

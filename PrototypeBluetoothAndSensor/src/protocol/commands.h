@@ -11,7 +11,7 @@ extern "C" {
  */
 typedef enum
 {
-    CMD_SET_MODE = 0, // set the working mode (AUTO_LOGGING or SERVER_MODE)
+    CMD_SET_MODE = 0, // set the working mode (MODE_AUTO_LOGGING or MODE_SERVER)
     CMD_GET_INFO, // Retrieves device info data (firmware version)
     CMD_GET_STATUS, // request the current status (button state, probe connection state)
 
@@ -22,7 +22,7 @@ typedef enum
     CMD_IS_PAGINATED_SESSION,
     CMD_CANCEL_PAGINATED_SESSION, // Used to cancel a paginated read session
 
-    // May conflict a little bit with the SERVER_MODE request modes
+    // May conflict a little bit with the MODE_SERVER request modes
     CMD_GET_TEMP,              // request the current temperature readings
     CMD_GET_TEMP_UNCALIBRATED, // Reads the raw temperature in Celsius before correction is applied.
 
@@ -75,7 +75,7 @@ typedef enum
      * - Relative sample parameter (+ ref point oldest/newest ):
      *   -> Picks the nth sample, starting from the most recent one in the ring buffer or from the oldest one.
      *
-     * @note This request is only available in the SERVER_MODE.
+     * @note This request is only available in the MODE_SERVER.
      *
      */
     CMD_GET_TEMPERATURES_SINGLE_SAMPLE,

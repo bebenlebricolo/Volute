@@ -44,7 +44,7 @@ void setUp(void)
 {
     // Handlers are pre-wired to the application modules: reset the shared configuration
     // state each test relies on.
-    config_get()->working_mode = AUTO_LOGGING;
+    config_get()->working_mode = MODE_AUTO_LOGGING;
 }
 void tearDown(void) {}
 
@@ -380,12 +380,12 @@ void test_dispatch_set_mode(void)
     TEST_ASSERT_EQUAL_STRING("OK|SET_MODE|42|server\n", line);
 
     // The handler applied the mode through the application config module
-    TEST_ASSERT_EQUAL_INT(SERVER_MODE, config_get()->working_mode);
+    TEST_ASSERT_EQUAL_INT(MODE_SERVER, config_get()->working_mode);
 
     // And back to auto-logging
     TEST_ASSERT_TRUE(parse_copy("CMD|SET_MODE|43|auto", &msg));
     TEST_ASSERT_EQUAL_UINT32(strlen("OK|SET_MODE|43|auto\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
-    TEST_ASSERT_EQUAL_INT(AUTO_LOGGING, config_get()->working_mode);
+    TEST_ASSERT_EQUAL_INT(MODE_AUTO_LOGGING, config_get()->working_mode);
 }
 
 void test_dispatch_set_mode_bad_args(void)
@@ -398,7 +398,7 @@ void test_dispatch_set_mode_bad_args(void)
     TEST_ASSERT_EQUAL_STRING("ERR|SET_MODE|9|BAD_ARGS\n", line);
 
     // Invalid token: the configuration is left untouched
-    TEST_ASSERT_EQUAL_INT(AUTO_LOGGING, config_get()->working_mode);
+    TEST_ASSERT_EQUAL_INT(MODE_AUTO_LOGGING, config_get()->working_mode);
 }
 
 void test_dispatch_get_info(void)
