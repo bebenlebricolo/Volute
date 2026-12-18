@@ -25,12 +25,12 @@ command_error_t cmd_get_info(const command_message_t* request, char* payload, ui
     {
         // Cannot happen: the payload is a compile-time constant, way below the dispatcher
         // scratch size. Defensive only.
-        return ERR_BAD_ARGS;
+        return CMD_ERR_BAD_ARGS;
     }
 
     memcpy(payload, INFO_PAYLOAD, length);
     *payload_length = length;
-    return ERR_OK;
+    return CMD_ERR_OK;
 }
 
 command_error_t cmd_set_mode(const command_message_t* request, char* payload, uint16_t payload_capacity, uint16_t* payload_length)
@@ -52,7 +52,7 @@ command_error_t cmd_set_mode(const command_message_t* request, char* payload, ui
     }
     else
     {
-        return ERR_BAD_ARGS;
+        return CMD_ERR_BAD_ARGS;
     }
 
     // NOTE: CMD_SET_MODE must terminate any active paginated transfer session (protocol doc).
@@ -64,10 +64,10 @@ command_error_t cmd_set_mode(const command_message_t* request, char* payload, ui
     {
         // Cannot happen: the token is a compile-time constant, way below the dispatcher
         // scratch size. Defensive only.
-        return ERR_BAD_ARGS;
+        return CMD_ERR_BAD_ARGS;
     }
 
     memcpy(payload, applied_token, length);
     *payload_length = length;
-    return ERR_OK;
+    return CMD_ERR_OK;
 }

@@ -10,7 +10,7 @@ Handlers are application-layer components: each of them is pre-wired to the appl
 modules it needs through typed accessors — `config_get()` (config module), the ring
 buffer API, later the transfer session — and never receives dependencies through the
 dispatcher. They decode the argument tokens themselves, write the response payload into
-the dispatcher scratch buffer, and return a `command_error_t` (`ERR_OK` = success).
+the dispatcher scratch buffer, and return a `command_error_t` (`CMD_ERR_OK` = success).
 
 Rules of the house:
 

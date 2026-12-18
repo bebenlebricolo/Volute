@@ -35,7 +35,7 @@ bool command_encoder_write_response(const response_message_t* const response,
  * @return true when the frame has been encoded, false on invalid input (type mismatch,
  *  error code without a wire name, forbidden character in a field) or when the output
  *  buffer is too small (the buffer contents are then undefined).
- * @note the wire name of the error is looked up in the resolver: ERR_OK and the sentinel
+ * @note the wire name of the error is looked up in the resolver: CMD_ERR_OK and the sentinel
  *  (no wire name) are refused — an ERR frame always carries an actual error.
  */
 bool command_encoder_write_error(const error_message_t* const error, char* const out_line, const uint32_t out_capacity, uint32_t* const out_length);

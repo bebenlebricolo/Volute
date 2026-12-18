@@ -12,10 +12,15 @@ extern "C" {
 typedef enum
 {
     CMD_SET_MODE = 0, // set the working mode (AUTO_LOGGING or SERVER_MODE)
-
+    CMD_GET_INFO, // Retrieves device info data (firmware version)
     CMD_GET_STATUS, // request the current status (button state, probe connection state)
 
-    CMD_GET_INFO, // Retrieves device info data (firmware version)
+    /**
+     * @brief Checks whether a paginated read session is currently opened or not.
+     * This can be useful when connection is lost and the client wants to know the current read status.
+     */
+    CMD_IS_PAGINATED_SESSION,
+    CMD_CANCEL_PAGINATED_SESSION, // Used to cancel a paginated read session
 
     // May conflict a little bit with the SERVER_MODE request modes
     CMD_GET_TEMP,              // request the current temperature readings
@@ -33,17 +38,16 @@ typedef enum
 
     /**
      * @brief Sets the sensor refresh rate.
-     *
      * This will indeed change the speed at which the internal FIFO fills up
      */
     CMD_SET_SENSOR_REFRESH_RATE,
+    CMD_GET_SENSOR_REFRESH_RATE, // Reads the current sensor refresh rate (samples per second (Hz))
 
-    CMD_GET_REFRESH_RATE, // Reads the current sensor refresh rate (samples per second (Hz))
-
+    /* SLIDING WINDOW CONFIGURATION */
     CMD_SET_SLIDING_WINDOW_SIZE, // Sets the sliding window size (how many elements are used to smooth the read data)
     CMD_GET_SLIDING_WINDOW_SIZE, // Retrieves the sliding window size (how many elements are used to smooth the read data)
-
-    CMD_USE_SMOOTHING, // Sets whether we should use smoothing (sliding window) or not.
+    CMD_SET_SMOOTHING, // Sets whether we should use smoothing (sliding window) or not.
+    CMD_GET_SMOOTHING, // Sets whether we should use smoothing (sliding window) or not.
 
     // ###################################### Auto Logging mode #####################################
 
@@ -103,24 +107,34 @@ typedef enum
 
 /**
  * @brief Common error codes shared by all commands (encoded as text tokens in ERR frames).
- * Handlers return a command_error_t: ERR_OK means success.
+ * Handlers return a command_error_t: CMD_ERR_OK means success.
  * @note The common codes are stable: command-specific codes are appended after the
- * ERR__COMMON_END sentinel, never inserted in between.
+ * CMD_ERR__COMMON_END sentinel, never inserted in between.
  */
 typedef enum
 {
-    ERR_OK = 0,          // No error: success marker, never encoded in an ERR frame
-    ERR_BAD_ARGS,        // Malformed or out-of-range arguments
-    ERR_BAD_STATE,       // Command not available in the current working mode
-    ERR_RANGE_LOST,      // Paginated session data overwritten by the ring buffer
-    ERR_NOT_FOUND,       // Requested sample/timestamp outside of what the memory holds
-    ERR_UNKNOWN_CMD,     // Wire name not in the command table
-    ERR_BUSY,            // A previous bulk transfer is still being drained (transient, retry)
-    ERR_NOT_IMPLEMENTED, // Command is known but has no handler yet (firmware work in progress)
+    CMD_ERR_OK = 0,                 // No error: success marker, never encoded in an ERR frame
 
-    ERR__COMMON_END, // Sentinel: command-specific codes are appended after this one
+    // Request sanitazing
+    CMD_ERR_BAD_ARGS,               // Malformed or out-of-range arguments
+    CMD_ERR_BAD_STATE,              // Command not available in the current working mode
 
-    ERROR_UNKNOWN // Unknown error code (used as a default enum value)
+    // Resource related
+    CMD_ERR_NOT_FOUND,              // Requested sample/timestamp outside of what the memory holds
+    CMD_ERR_BUSY,                   // A previous bulk transfer is still being drained (transient, retry)
+    CMD_ERR_UNKNOWN_CMD,            // Wire name not in the command table
+
+    // ################################################
+    //        Paginated sessions specific errors
+    // ################################################
+    CMD_ERR_RANGE_LOST,             // Paginated session data overwritten by the ring buffer
+    CMD_ERR_PAGINATED_SESSION_OPEN, // A paginated exchange is currently ongoing. Either cancel the transfer or complete the session by issuing the "NEXT" command.
+
+    // Default states
+    CMD_ERR_NOT_IMPLEMENTED,        // Command is known but has no handler yet (firmware work in progress)
+    CMD_ERR_UNKNOWN,                // Unknown error code (used as a default enum value)
+
+    CMD_ERR__COMMON_END, // Sentinel: command-specific codes are appended after this one
 } command_error_t;
 
 #ifdef __cplusplus

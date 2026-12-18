@@ -226,18 +226,18 @@ void test_error_resolver_round_trip(void)
 {
     const char* name = NULL;
 
-    TEST_ASSERT_TRUE(command_resolver_get_error_name(ERR_RANGE_LOST, &name));
+    TEST_ASSERT_TRUE(command_resolver_get_error_name(CMD_ERR_RANGE_LOST, &name));
     TEST_ASSERT_EQUAL_STRING("RANGE_LOST", name);
-    TEST_ASSERT_EQUAL_INT(ERR_RANGE_LOST, command_resolver_decode_error("RANGE_LOST"));
+    TEST_ASSERT_EQUAL_INT(CMD_ERR_RANGE_LOST, command_resolver_decode_error("RANGE_LOST"));
 
     // Unknown wire tokens decode to ERROR_UNKNOWN
     TEST_ASSERT_EQUAL_INT(ERROR_UNKNOWN, command_resolver_decode_error("NOPE"));
 
-    // ERR_OK (success marker) and the sentinel carry no wire name
+    // CMD_ERR_OK (success marker) and the sentinel carry no wire name
     const char* untouched = "untouched";
-    TEST_ASSERT_FALSE(command_resolver_get_error_name(ERR_OK, (char const**)&untouched));
+    TEST_ASSERT_FALSE(command_resolver_get_error_name(CMD_ERR_OK, (char const**)&untouched));
     TEST_ASSERT_EQUAL_STRING("untouched", untouched);
-    TEST_ASSERT_FALSE(command_resolver_get_error_name(ERR__COMMON_END, (char const**)&untouched));
+    TEST_ASSERT_FALSE(command_resolver_get_error_name(CMD_ERR__COMMON_END, (char const**)&untouched));
 }
 
 // ---------------------------------------------------------------------------
@@ -281,7 +281,7 @@ void test_encoder_error_frame(void)
     error.header.type = MESSAGE_TYPE_ERROR;
     error.header.command_name = "GET_TEMP_RANGE";
     error.header.request_id = 43U;
-    error.error_code = ERR_RANGE_LOST;
+    error.error_code = CMD_ERR_RANGE_LOST;
 
     char line[64] = {0};
     uint32_t length = 0U;
@@ -301,11 +301,11 @@ void test_encoder_refuses_invalid_input(void)
     wrong_type.header.command_name = "GET_TEMP";
     TEST_ASSERT_FALSE(command_encoder_write_response(&wrong_type, line, sizeof(line), &length));
 
-    // ERR_OK has no wire name: an ERR frame always carries an actual error
+    // CMD_ERR_OK has no wire name: an ERR frame always carries an actual error
     error_message_t ok_error{};
     ok_error.header.type = MESSAGE_TYPE_ERROR;
     ok_error.header.command_name = "GET_TEMP";
-    ok_error.error_code = ERR_OK;
+    ok_error.error_code = CMD_ERR_OK;
     TEST_ASSERT_FALSE(command_encoder_write_error(&ok_error, line, sizeof(line), &length));
 
     // Forbidden characters would corrupt the frame

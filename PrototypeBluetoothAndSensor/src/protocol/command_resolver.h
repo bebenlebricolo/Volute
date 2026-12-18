@@ -23,7 +23,7 @@ extern const char* const message_type_lookup[MESSAGE_TYPE_UNKNOWN];
 /**
  * @brief Command error lookup table. Used to decode/encode the error codes carried by ERR frames.
  * Access this table with the enum value.
- * @note ERR_OK and ERR__COMMON_END have no wire name (NULL slots): an ERR frame always
+ * @note CMD_ERR_OK and CMD_ERR__COMMON_END have no wire name (NULL slots): an ERR frame always
  * carries an actual error code.
  */
 extern const char* const command_error_lookup[ERROR_UNKNOWN];

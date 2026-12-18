@@ -60,7 +60,7 @@ uint32_t command_dispatcher_dispatch(command_message_t* request, char* out_line,
             // Unknown wire name: the frame is valid, the command is not.
             if(CMD_UNKNOWN == command)
             {
-                return write_error_frame(request->header.command_name, request->header.request_id, ERR_UNKNOWN_CMD, out_line, out_capacity);
+                return write_error_frame(request->header.command_name, request->header.request_id, CMD_ERR_UNKNOWN_CMD, out_line, out_capacity);
             }
 
             command_handler_fn_t handler = command_handler_table[command];
@@ -68,13 +68,13 @@ uint32_t command_dispatcher_dispatch(command_message_t* request, char* out_line,
             // Known command, no handler yet: firmware work in progress.
             if(handler == NULL)
             {
-                return write_error_frame(request->header.command_name, request->header.request_id, ERR_NOT_IMPLEMENTED, out_line, out_capacity);
+                return write_error_frame(request->header.command_name, request->header.request_id, CMD_ERR_NOT_IMPLEMENTED, out_line, out_capacity);
             }
 
             uint16_t payload_length = 0U;
             const command_error_t error = handler(request, payload_scratch, (uint16_t)sizeof(payload_scratch), &payload_length);
 
-            if(ERR_OK != error)
+            if(CMD_ERR_OK != error)
             {
                 return write_error_frame(request->header.command_name, request->header.request_id, error, out_line, out_capacity);
             }
@@ -106,7 +106,7 @@ uint32_t command_dispatcher_dispatch(command_message_t* request, char* out_line,
                 return 0U;
             }
 
-            return write_error_frame(next_name, request->header.request_id, ERR_BAD_STATE, out_line, out_capacity);
+            return write_error_frame(next_name, request->header.request_id, CMD_ERR_BAD_STATE, out_line, out_capacity);
         }
 
         default:

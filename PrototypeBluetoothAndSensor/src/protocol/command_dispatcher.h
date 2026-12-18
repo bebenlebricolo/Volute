@@ -33,7 +33,7 @@ extern "C" {
  * @param[out] payload response payload scratch buffer
  * @param[in] payload_capacity scratch buffer capacity
  * @param[out] payload_length how many bytes the handler wrote in the payload buffer
- * @return ERR_OK on success (the payload is embedded in the OK frame), any other
+ * @return CMD_ERR_OK on success (the payload is embedded in the OK frame), any other
  *  command_error_t otherwise (the dispatcher encodes the ERR frame).
  */
 typedef command_error_t (*command_handler_fn_t)(const command_message_t* request,

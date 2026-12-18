@@ -39,18 +39,18 @@ const char* const message_type_lookup[MESSAGE_TYPE_UNKNOWN] = {
 
 /**
  * @brief command error lookup table implementation
- * @note ERR_OK (success marker) and ERR__COMMON_END (sentinel) are deliberately left
+ * @note CMD_ERR_OK (success marker) and CMD_ERR__COMMON_END (sentinel) are deliberately left
  * without a wire name: an ERR frame always carries an actual error code.
  * Command-specific codes are appended after the sentinel.
  */
 const char* const command_error_lookup[ERROR_UNKNOWN] = {
-    [ERR_BAD_ARGS] = "BAD_ARGS",
-    [ERR_BAD_STATE] = "BAD_STATE",
-    [ERR_RANGE_LOST] = "RANGE_LOST",
-    [ERR_NOT_FOUND] = "NOT_FOUND",
-    [ERR_UNKNOWN_CMD] = "UNKNOWN_CMD",
-    [ERR_BUSY] = "BUSY",
-    [ERR_NOT_IMPLEMENTED] = "NOT_IMPLEMENTED",
+    [CMD_ERR_BAD_ARGS] = "BAD_ARGS",
+    [CMD_ERR_BAD_STATE] = "BAD_STATE",
+    [CMD_ERR_RANGE_LOST] = "RANGE_LOST",
+    [CMD_ERR_NOT_FOUND] = "NOT_FOUND",
+    [CMD_ERR_UNKNOWN_CMD] = "UNKNOWN_CMD",
+    [CMD_ERR_BUSY] = "BUSY",
+    [CMD_ERR_NOT_IMPLEMENTED] = "NOT_IMPLEMENTED",
 };
 
 bool command_resolver_get_command_name(const command_t command, char const** name)
@@ -124,7 +124,7 @@ bool command_resolver_get_error_name(const command_error_t error, char const** n
 command_error_t command_resolver_decode_error(const char* name)
 {
     // Linear search
-    for(uint8_t i = ERR_OK; i < ERROR_UNKNOWN; i++)
+    for(uint8_t i = CMD_ERR_OK; i < ERROR_UNKNOWN; i++)
     {
         const char* candidate = command_error_lookup[i];
 
