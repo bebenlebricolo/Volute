@@ -1,8 +1,8 @@
-# Design Deep Dive — PicoReflowOven
+# Design Deep Dive — Volute
 
 Technical companion to `Readme.md`. The Readme is the overview; this document carries the
 technical detail. Decision history and rationale: `Docs/InitialContext.md` (French, source of
-truth for decisions). **Pinout reference: `Electronics/PicoReflowOven/PicoReflowOven.kicad_sch`.**
+truth for decisions). **Pinout reference: `Electronics/Volute/Volute.kicad_sch`.**
 BOM and wiring detail: `Electronics/Readme.md`. Firmware layer specs: `Firmware/Readme.md`.
 
 Fact labels: **[DATASHEET]** manufacturer data · **[INTERPRETED]** analysis of datasheet values ·
@@ -147,7 +147,7 @@ passive observer (telemetry, settings, launch). Link loss during a run = the run
 |-------|--------|
 | MCU | Raspberry Pi Pico (RP2040), C++ / pico-sdk — chosen over a Nano because the Nano's DTR reset on serial-open would kill a running cycle; Pico also adds a second UART (HC-05) and 264 KB RAM (full OLED framebuffer) |
 | Power switching | BTA316Y-800CTQ triac (16 A / 800 V, 3Q Hi-Commutation, IGT 35 mA, factory-isolated IITO-220 tab) [DATASHEET], driven by MOC3042M opto-triac via NPN low-side — "the GPIO is a signal, not a source": LED chain `5V_EXT → 330 Ω → J5 → MOC3042 LED → J6 → NPN collector → GND`, base on GP15 via 2.2–4.7 kΩ + 10 kΩ pull-down, ~11.4 mA on the 5V_EXT rail, zero GPIO budget |
-| Daughter board | Reused from the NanoFridgeThermostat project (MOC3042M + snubber R 360 Ω / C 10 nF, TE 5.08 mm terminals, J5/J6 headers); revisited schematic in `Electronics/PicoReflowOven/` |
+| Daughter board | Reused from the NanoFridgeThermostat project (MOC3042M + snubber R 360 Ω / C 10 nF, TE 5.08 mm terminals, J5/J6 headers); revisited schematic in `Electronics/Volute/` |
 | Temperature | 2× K-type probes + 2× MAX6675 on shared SPI0: sacrificial board probe (PID control) + oven probe (supervision) |
 | HMI | SSD1306 OLED 0.96" 128×64 @ 0x3C, rotary encoder, Edit / Back buttons |
 | Optional | HC-05 Bluetooth on a UART — telemetry mirror only, never in the control chain |
@@ -160,7 +160,7 @@ validation only; bare tab needs a mica kit).
 
 ---
 
-## 6. Pinout (reference: KiCad schematic `Electronics/PicoReflowOven/PicoReflowOven.kicad_sch`)
+## 6. Pinout (reference: KiCad schematic `Electronics/Volute/Volute.kicad_sch`)
 
 Extracted from the schematic net labels at the Pico pins:
 
