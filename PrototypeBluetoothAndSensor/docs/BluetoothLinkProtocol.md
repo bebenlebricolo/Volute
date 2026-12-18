@@ -80,9 +80,11 @@ EVT|<NAME>|<PAYLOAD>          device → client (spontaneous event/telemetry)
   separator and `;` (0x3B) as their record separator.
 * Payloads are flat `key=value` pairs — no nested/JSON-like structures, since a `,` inside
   braces would be ambiguous to a delimiter-based parser.
-* Token comparison is case-insensitive: command names, keywords and enum tokens (`AUTO`,
-  `4HZ`, ...) are matched case-insensitively by the device. Clients SHOULD send the
-  canonical uppercase form; responses always use it.
+* Case-insensitivity applies to argument/payload tokens only (`AUTO`, `4HZ`, `TEMP1`, ...
+  are matched case-insensitively). The frame type (`CMD`, `OK`, `ERR`, `EVT`, `NEXT`) and
+  command names are strict, case-sensitive, exactly as written. Clients SHOULD send the
+  canonical uppercase form for tokens; responses always use it. `<SEQ>` is echoed
+  verbatim, never compared.
 
 ## Frame limits
 
@@ -145,7 +147,7 @@ favors compact forms over their (more verbose) enum counterparts.
 | `GET_SENSOR_RATE` | client → device | — | rate token |
 | `SET_WINDOW_SIZE` | client → device | integer | applied value |
 | `GET_WINDOW_SIZE` | client → device | — | integer |
-| `USE_SMOOTHING` | client → device | `on` \| `off` | applied value |
+| `SET_SMOOTHING` | client → device | `on` \| `off` | applied value |
 | `GET_LOG_RATE` | client → device | — | rate token (auto-logging mode) |
 | `SET_LOG_RATE` | client → device | rate token | applied value (auto-logging mode) |
 | `GET_TEMP_SAMPLE` | client → device | addressing args (see below) | one CSV sample row |

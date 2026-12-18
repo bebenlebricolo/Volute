@@ -230,8 +230,8 @@ void test_error_resolver_round_trip(void)
     TEST_ASSERT_EQUAL_STRING("RANGE_LOST", name);
     TEST_ASSERT_EQUAL_INT(CMD_ERR_RANGE_LOST, command_resolver_decode_error("RANGE_LOST"));
 
-    // Unknown wire tokens decode to ERROR_UNKNOWN
-    TEST_ASSERT_EQUAL_INT(ERROR_UNKNOWN, command_resolver_decode_error("NOPE"));
+    // Unknown wire tokens decode to CMD_ERR_UNKNOWN
+    TEST_ASSERT_EQUAL_INT(CMD_ERR_UNKNOWN, command_resolver_decode_error("NOPE"));
 
     // CMD_ERR_OK (success marker) and the sentinel carry no wire name
     const char* untouched = "untouched";

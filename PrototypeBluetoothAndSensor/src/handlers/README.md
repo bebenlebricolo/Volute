@@ -19,10 +19,14 @@ Rules of the house:
 * Never touch hardware directly (Arduino/hal calls): samples come from the ring buffer,
   time from an RTC module, ... That is what keeps every handler testable on the host
   (`pio test -e native`).
-* Pure C, like the application modules they are pre-wired to (config module, ring
-  buffer, ...). The C++ of the project is confined to the Arduino glue (`main.cpp`).
+* Pure C, like the application modules they are pre-wired to (the config module today;
+  the ring buffer is C++ and will only be reachable through a pure-C bridge). The C++ of
+  the project is confined to the Arduino glue (`main.cpp`).
 * A new command is: an enum entry (`commands.h`), a wire name (resolver table), a handler
-  here, and an entry in `command_handler_table` (command_handlers.cpp).
+  here, and an entry in `command_handler_table` (`command_handler_table.c`).
 
-Current handlers: `cmd_get_info` (device identity), `cmd_set_mode` (auto-logging vs
-client/server working mode).
+Wired handlers: `cmd_get_info`, `cmd_set_mode`, `cmd_get_status`, `cmd_is_paginated_session`,
+`cmd_cancel_paginated_session`, the refresh-rate / sliding-window / smoothing /
+logging-rate get+set pairs. The remaining commands have draft handlers returning
+`CMD_ERR_NOT_IMPLEMENTED` (ring buffer C bridge, paginated session, RTC, calibration
+subsystems not wired yet) and are not in the table.

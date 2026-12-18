@@ -26,7 +26,7 @@ extern const char* const message_type_lookup[MESSAGE_TYPE_UNKNOWN];
  * @note CMD_ERR_OK and CMD_ERR__COMMON_END have no wire name (NULL slots): an ERR frame always
  * carries an actual error code.
  */
-extern const char* const command_error_lookup[ERROR_UNKNOWN];
+extern const char* const command_error_lookup[CMD_ERR_UNKNOWN];
 
 /**
  * @brief retrieves a command name based on its enum (used while parsing)
@@ -73,7 +73,7 @@ bool command_resolver_get_error_name(const command_error_t error, char const** n
 /**
  * @brief decodes an error code based on its c-string name (used while parsing ERR frames).
  * @param name error code c-string form.
- * @return the decoded error code, or ERROR_UNKNOWN if name does not match any recorded name.
+ * @return the decoded error code, or CMD_ERR_UNKNOWN if name does not match any recorded name.
  */
 command_error_t command_resolver_decode_error(const char* name);
 

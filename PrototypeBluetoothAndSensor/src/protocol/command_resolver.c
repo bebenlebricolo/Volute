@@ -14,10 +14,10 @@ const char* const command_handler_lookup[CMD_UNKNOWN] = {
     [CMD_GET_TEMP_UNCALIBRATED] = "GET_TEMP_UNCAL",
     [CMD_SET_CURRENT_TEMPERATURE] = "SET_TEMP_CAL",
     [CMD_SET_SENSOR_REFRESH_RATE] = "SET_SENSOR_RATE",
-    [CMD_GET_REFRESH_RATE] = "GET_SENSOR_RATE",
+    [CMD_GET_SENSOR_REFRESH_RATE] = "GET_SENSOR_RATE",
     [CMD_SET_SLIDING_WINDOW_SIZE] = "SET_WINDOW_SIZE",
     [CMD_GET_SLIDING_WINDOW_SIZE] = "GET_WINDOW_SIZE",
-    [CMD_USE_SMOOTHING] = "USE_SMOOTHING",
+    [CMD_SET_SMOOTHING] = "SET_SMOOTHING",
     [CMD_GET_LOGGING_RATE] = "GET_LOG_RATE",
     [CMD_SET_LOGGING_RATE] = "SET_LOG_RATE",
     [CMD_GET_TEMPERATURES_SINGLE_SAMPLE] = "GET_TEMP_SAMPLE",
@@ -43,7 +43,7 @@ const char* const message_type_lookup[MESSAGE_TYPE_UNKNOWN] = {
  * without a wire name: an ERR frame always carries an actual error code.
  * Command-specific codes are appended after the sentinel.
  */
-const char* const command_error_lookup[ERROR_UNKNOWN] = {
+const char* const command_error_lookup[CMD_ERR_UNKNOWN] = {
     [CMD_ERR_BAD_ARGS] = "BAD_ARGS",
     [CMD_ERR_BAD_STATE] = "BAD_STATE",
     [CMD_ERR_RANGE_LOST] = "RANGE_LOST",
@@ -112,7 +112,7 @@ message_type_t command_resolver_decode_message_type(const char* name)
 bool command_resolver_get_error_name(const command_error_t error, char const** name)
 {
     // Reject unknown errors and slots without a wire name (success marker, sentinel)
-    if((error >= ERROR_UNKNOWN) || (command_error_lookup[error] == NULL))
+    if((error >= CMD_ERR_UNKNOWN) || (command_error_lookup[error] == NULL))
     {
         return false;
     }
@@ -124,7 +124,7 @@ bool command_resolver_get_error_name(const command_error_t error, char const** n
 command_error_t command_resolver_decode_error(const char* name)
 {
     // Linear search
-    for(uint8_t i = CMD_ERR_OK; i < ERROR_UNKNOWN; i++)
+    for(uint8_t i = CMD_ERR_OK; i < CMD_ERR_UNKNOWN; i++)
     {
         const char* candidate = command_error_lookup[i];
 
@@ -134,5 +134,5 @@ command_error_t command_resolver_decode_error(const char* name)
         }
     }
 
-    return ERROR_UNKNOWN;
+    return CMD_ERR_UNKNOWN;
 }

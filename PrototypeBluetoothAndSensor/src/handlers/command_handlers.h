@@ -12,11 +12,13 @@ extern "C" {
  * Each handler is pre-wired to the application modules it needs (typed accessors such as
  * config_get(), ring buffer API, ...): the dispatcher routes requests to them and carries
  * no dependency. They never touch the transport or the wire format.
- * Implemented in C++ (application types), C linkage (handler table consumed by the C
- * dispatcher).
+ * Pure C, like the application modules they are pre-wired to (the config module today;
+ * ring buffer / session / RTC through pure-C accessors once those land): the handler
+ * table is consumed by the C dispatcher through C linkage.
  *
- * Wire rules (see the protocol doc): tokens (command names, args, response tokens) are
- * compared case-insensitively; responses always use the canonical uppercase form.
+ * Wire rules (see the protocol doc): frame type and command names are matched strictly
+ * (case-sensitive); argument/payload tokens are compared case-insensitively. Responses
+ * always use the canonical uppercase form.
  * Response grammars below show full OK frames.
  * SET/CANCEL commands answer `OK|<NAME>|<SEQ>` with an empty payload, except when echoing an applied/normalized
  * value (e.g. CMD_SET_MODE).
@@ -386,6 +388,160 @@ command_error_t cmd_set_smoothing(const command_message_t* request, char* payloa
  * @return command_error_t
  */
 command_error_t cmd_get_smoothing(const command_message_t* request, char* payload, uint16_t payload_capacity, uint16_t* payload_length);
+
+// ###################################### Auto-logging mode commands ######################################
+
+/**
+ * @brief CMD_GET_LOGGING_RATE handler: retrieves the current logging data rate (auto-logging mode only).
+ *
+ * ### Request format
+ * ```
+ * "CMD|GET_LOGGING_RATE|<SEQ>"
+ * ```
+ *
+ * ### Response grammar
+ * ```
+ * "OK|GET_LOGGING_RATE|<SEQ>|RATE=<rate>"
+ * Example: "OK|GET_LOGGING_RATE|<SEQ>|RATE=1HZ"
+ * ```
+ *
+ * @note This is a single-shot command: if a paginated session is opened, this command will return an error.
+ *
+ * @param[in]   request             : input request buffer (split in place and decoded)
+ * @param[out]  payload             : output payload buffer, will be filled in the response if buffer size is big enough
+ * @param[in]   payload_capacity    : total payload buffer capacity
+ * @param[out]  payload_length      : output payload actual length
+ * @return command_error_t: CMD_ERR_OK, or CMD_ERR_BAD_STATE outside auto-logging mode
+ */
+command_error_t cmd_get_logging_rate(const command_message_t* request, char* payload, uint16_t payload_capacity, uint16_t* payload_length);
+
+/**
+ * @brief CMD_SET_LOGGING_RATE handler: sets the logging data rate (auto-logging mode only).
+ *
+ * ### Request format
+ * ```
+ * "CMD|SET_LOGGING_RATE|<SEQ>|<rate>"  // rate token, e.g. "CMD|SET_LOGGING_RATE|<SEQ>|1HZ"
+ * ```
+ *
+ * ### Response grammar
+ * ```
+ * "OK|SET_LOGGING_RATE|<SEQ>"  // empty payload
+ * ```
+ *
+ * @note This is a single-shot command: if a paginated session is opened, this command will return an error.
+ *
+ * @param[in]   request             : input request buffer (split in place and decoded)
+ * @param[out]  payload             : output payload buffer, will be filled in the response if buffer size is big enough
+ * @param[in]   payload_capacity    : total payload buffer capacity
+ * @param[out]  payload_length      : output payload actual length
+ * @return command_error_t: CMD_ERR_OK, CMD_ERR_BAD_ARGS on unknown rate token, or CMD_ERR_BAD_STATE outside auto-logging mode
+ */
+command_error_t cmd_set_logging_rate(const command_message_t* request, char* payload, uint16_t payload_capacity, uint16_t* payload_length);
+
+// ###################################### Server mode commands ######################################
+
+/**
+ * @brief CMD_GET_TEMPERATURES_SINGLE_SAMPLE handler: retrieves a single temperature sample from the ring buffer (server mode only).
+ *
+ * ### Request format
+ * ```
+ * "CMD|GET_TEMPERATURES_SINGLE_SAMPLE|<SEQ>"                      // latest sample
+ * "CMD|GET_TEMPERATURES_SINGLE_SAMPLE|<SEQ>|TS=<t>"               // closest sample to timestamp t (1/4 s units)
+ * "CMD|GET_TEMPERATURES_SINGLE_SAMPLE|<SEQ>|IDX=<n>"              // closest sample to index n
+ * "CMD|GET_TEMPERATURES_SINGLE_SAMPLE|<SEQ>|REF=OLDEST,N=<count>" // nth sample from the oldest in memory
+ * "CMD|GET_TEMPERATURES_SINGLE_SAMPLE|<SEQ>|REF=NEWEST,N=<count>" // nth sample from the most recent
+ * ```
+ * If the requested sample/timestamp is too far outside what the memory holds, CMD_ERR_NOT_FOUND is returned.
+ *
+ * ### Response grammar
+ * One CSV sample row (index, timestamp, then corrected/unfiltered temperatures for both probes):
+ * ```
+ * "OK|GET_TEMPERATURES_SINGLE_SAMPLE|<SEQ>|<index>,<timestamp>,<p1_corrected>,<p1_unfiltered>,<p2_corrected>,<p2_unfiltered>"
+ * ```
+ *
+ * @note This is a single-shot command: if a paginated session is opened, this command will return an error.
+ *
+ * @param[in]   request             : input request buffer (split in place and decoded)
+ * @param[out]  payload             : output payload buffer, will be filled in the response if buffer size is big enough
+ * @param[in]   payload_capacity    : total payload buffer capacity
+ * @param[out]  payload_length      : output payload actual length
+ * @return command_error_t: CMD_ERR_OK, CMD_ERR_BAD_ARGS on malformed addressing, CMD_ERR_NOT_FOUND if out of memory range, or CMD_ERR_BAD_STATE outside server mode
+ */
+command_error_t cmd_get_temperatures_single_sample(const command_message_t* request, char* payload, uint16_t payload_capacity, uint16_t* payload_length);
+
+/**
+ * @brief CMD_GET_TEMPERATURES_RANGE handler: retrieves a range of temperature samples from the ring buffer (server mode only).
+ * Opens a paginated session: the first page is returned immediately, the next pages are pulled by the client with NEXT|<SEQ>.
+ *
+ * ### Request format
+ * ```
+ * "CMD|GET_TEMPERATURES_RANGE|<SEQ>|<addressing args>"  // same addressing as CMD_GET_TEMPERATURES_SINGLE_SAMPLE: TS=<t> | IDX=<n> | REF=OLDEST|NEWEST,N=<count>
+ * ```
+ *
+ * ### Response grammar
+ * Each page carries its own sample bounds so the client can detect gaps/duplicates on its own; records are ';'-separated:
+ * ```
+ * "OK|GET_TEMPERATURES_RANGE|<SEQ>|MORE,<page_from>,<page_to>,<remaining>;<row>;<row>;..."
+ * "OK|GET_TEMPERATURES_RANGE|<SEQ>|LAST,<page_from>,<page_to>,0;<row>;..."  // last page, terminates the session
+ * "ERR|GET_TEMPERATURES_RANGE|<SEQ>|RANGE_LOST"                             // page overwritten by the ring buffer, session dies
+ * ```
+ *
+ * @note This is the paginated command: while its session is open, single-shot commands return an error and a second range request returns CMD_ERR_BUSY.
+ * The session dies on LAST, on RANGE_LOST, on CMD_SET_MODE, on CMD_CLEAR_MEMORY and on disconnection.
+ *
+ * @param[in]   request             : input request buffer (split in place and decoded)
+ * @param[out]  payload             : output payload buffer, will be filled in the response if buffer size is big enough
+ * @param[in]   payload_capacity    : total payload buffer capacity
+ * @param[out]  payload_length      : output payload actual length
+ * @return command_error_t: CMD_ERR_OK, CMD_ERR_BAD_ARGS on malformed addressing, CMD_ERR_BUSY if a session is already open, CMD_ERR_RANGE_LOST, or CMD_ERR_BAD_STATE outside server mode
+ */
+command_error_t cmd_get_temperatures_range(const command_message_t* request, char* payload, uint16_t payload_capacity, uint16_t* payload_length);
+
+/**
+ * @brief CMD_SET_RTC_TIME handler: sets the onboard RTC clock time (needs to be done whenever the device starts).
+ *
+ * ### Request format
+ * ```
+ * "CMD|SET_RTC_TIME|<SEQ>|<unix_epoch_s>"  // e.g. "CMD|SET_RTC_TIME|<SEQ>|1767225600"
+ * ```
+ *
+ * ### Response grammar
+ * ```
+ * "OK|SET_RTC_TIME|<SEQ>"  // empty payload
+ * ```
+ *
+ * @note This is a single-shot command: if a paginated session is opened, this command will return an error.
+ *
+ * @param[in]   request             : input request buffer (split in place and decoded)
+ * @param[out]  payload             : output payload buffer, will be filled in the response if buffer size is big enough
+ * @param[in]   payload_capacity    : total payload buffer capacity
+ * @param[out]  payload_length      : output payload actual length
+ * @return command_error_t: CMD_ERR_OK, or CMD_ERR_BAD_ARGS on malformed timestamp
+ */
+command_error_t cmd_set_rtc_time(const command_message_t* request, char* payload, uint16_t payload_capacity, uint16_t* payload_length);
+
+/**
+ * @brief CMD_CLEAR_MEMORY handler: discards all currently stored samples.
+ *
+ * ### Request format
+ * ```
+ * "CMD|CLEAR_MEMORY|<SEQ>"
+ * ```
+ *
+ * ### Response grammar
+ * ```
+ * "OK|CLEAR_MEMORY|<SEQ>"  // empty payload
+ * ```
+ *
+ * @note MUST terminate any active paginated session (like CMD_SET_MODE, protocol doc): no session subsystem yet, nothing to kill so far.
+ *
+ * @param[in]   request             : input request buffer (split in place and decoded)
+ * @param[out]  payload             : output payload buffer, will be filled in the response if buffer size is big enough
+ * @param[in]   payload_capacity    : total payload buffer capacity
+ * @param[out]  payload_length      : output payload actual length
+ * @return command_error_t: CMD_ERR_OK
+ */
+command_error_t cmd_clear_memory(const command_message_t* request, char* payload, uint16_t payload_capacity, uint16_t* payload_length);
 
 
 #ifdef __cplusplus

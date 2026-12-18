@@ -127,3 +127,12 @@ Label all technical claims with their source:
 - **Two profile families:** SnBi (primary) and SAC305 (secondary). Every procedure, log, and run record must state which profile it applies to.
 - **Language of code comments and identifiers:** English. French only in user-facing conversation.
 - **Coding style — pure C modules** (`PrototypeBluetoothAndSensor/src/protocol/`, `src/handlers/`, `src/config.*`, `src/tools/`): functions, variables and **types** (enum types included) in `snake_case` lowercase with the `_t` suffix (`command_message_t`, `command_t`, `line_reader_error_t`, `command_parser_parse_message`). Enum **values** are constants: `UPPER_SNAKE_CASE`, prefixed by their enum family in `commands.h` (`CMD_SET_MODE`, `CMD_GET_STATUS`, …). Macros in `UPPER_SNAKE_CASE`. No CamelCase in pure C. The C++ glue (`main.cpp`, Arduino classes such as `RingBuffer`, `SlidingWindow`, `BluetoothSppDevice`) keeps the Arduino CamelCase convention — the snake_case rule applies to C code only. Formatting of the pure C modules is codified in `PrototypeBluetoothAndSensor/.clang-format` (Allman braces, 4-space indent, no space before parens, left pointer alignment, 120 columns, one argument per line when a call wraps) — run `clang-format -i` on those files; note clang-format will join short signatures/calls that fit on one line, it never wraps unnecessarily.
+- **File layout in pure C modules** (sections delimited by `// ###...` banner comments, visible in the editor minimap):
+  1. includes
+  2. macros / preprocessor directives
+  3. local custom types
+  4. local static variables (including enum lookup tables)
+  5. local static function declarations, each with a doxygen comment (map of the file at a glance)
+  6. implementations of the public functions declared in the headers
+  7. implementations of the local static helpers, at the END of the file
+- **Enum <-> string conversion pattern:** any enum that must be converted in either direction gets its own `static const char*` lookup table indexed by enum value, plus exactly two converters: `<name>_to_string(enum value, char** out_str)` and `<name>_from_string(uint8_t str_length, const char* str, <enum_t>* out_enum)`. Both return `bool` and leave the output untouched on failure; string matching is case-insensitive on the exact input length (payload tokens are case-insensitive; the wire frame itself stays case-sensitive).

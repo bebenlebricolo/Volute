@@ -75,8 +75,9 @@ typedef struct
 
 /**
  * @brief Typed access to the single firmware configuration instance.
- * The config module owns the instance (see config.c): application-side code (command
- * handlers, main loop) pulls it through this accessor instead of sharing raw globals.
+ * The config module owns the instance (see config.c): application-side code (command handlers, main loop)
+ * pulls it through this accessor instead of sharing raw globals.
+ *
  * @note single cooperative execution context (no ISR/RTOS access).
  * @return the firmware configuration instance
  */

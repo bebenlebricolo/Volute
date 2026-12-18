@@ -49,7 +49,7 @@ typedef command_error_t (*command_handler_fn_t)(const command_message_t* request
  *  - unknown wire name           → ERR|<NAME>|<SEQ>|UNKNOWN_CMD (the frame is valid, the
  *    command is not)
  *  - known command, no handler   → ERR|<NAME>|<SEQ>|NOT_IMPLEMENTED (the static handler
- *    table, command_handler_table in handlers/command_handlers.{h,cpp}, is the
+ *    table, command_handler_table in handlers/command_handler_table.c, is the
  *    execution-side source of truth)
  *  - handler error              → ERR|<NAME>|<SEQ>|<CODE> (the handler's own code)
  *  - handler success            → OK|<NAME>|<SEQ>|<PAYLOAD>
