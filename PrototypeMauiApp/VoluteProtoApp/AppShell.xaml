@@ -9,6 +9,11 @@
         Route="MainPage" />
 
     <ShellContent
+        Title="Bluetooth devices"
+        ContentTemplate="{DataTemplate local:BluetoothDevicesPage}"
+        Route="BluetoothDevicesPage" />
+
+    <ShellContent
         Title="Temperature chart"
         ContentTemplate="{DataTemplate local:ChartPage}"
         Route="ChartPage" />

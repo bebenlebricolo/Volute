@@ -1,0 +1,81 @@
+<ContentPage
+    x:Class="VoluteProtoApp.BluetoothDevicesPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    Title="Bluetooth devices">
+
+    <Grid
+        Padding="24"
+        RowDefinitions="Auto,Auto,Auto,Auto,*,Auto"
+        RowSpacing="16">
+        <VerticalStackLayout Grid.Row="0" Spacing="8">
+            <Label
+                Text="Bluetooth devices"
+                Style="{StaticResource Headline}" />
+            <Label
+                Text="Classic SPP / HC-0x prototype"
+                Style="{StaticResource SubHeadline}" />
+        </VerticalStackLayout>
+
+        <Grid Grid.Row="1" ColumnDefinitions="*,*" ColumnSpacing="12">
+            <Button
+                Text="Refresh paired"
+                Command="{Binding RefreshCommand}" />
+            <Button
+                Grid.Column="1"
+                Text="Discover nearby"
+                Command="{Binding DiscoverCommand}" />
+        </Grid>
+
+        <ActivityIndicator
+            Grid.Row="2"
+            IsRunning="{Binding IsBusy}"
+            IsVisible="{Binding IsBusy}" />
+
+        <VerticalStackLayout Grid.Row="3" Spacing="8">
+            <Label Text="{Binding StatusMessage}" />
+            <Label
+                Text="{Binding ErrorMessage}"
+                IsVisible="{Binding HasError}"
+                TextColor="Red" />
+        </VerticalStackLayout>
+
+        <CollectionView
+            Grid.Row="4"
+            ItemsSource="{Binding Devices}"
+            SelectedItem="{Binding SelectedDevice, Mode=TwoWay}"
+            SelectionMode="Single"
+            EmptyView="No devices found.">
+            <CollectionView.ItemTemplate>
+                <DataTemplate>
+                    <Grid
+                        Padding="12"
+                        ColumnDefinitions="*,Auto"
+                        RowDefinitions="Auto,Auto">
+                        <Label
+                            Grid.Row="0"
+                            Grid.Column="0"
+                            Text="{Binding DisplayName}"
+                            FontAttributes="Bold" />
+                        <Label
+                            Grid.Row="1"
+                            Grid.Column="0"
+                            Text="{Binding Id}"
+                            FontSize="12" />
+                        <Label
+                            Grid.Row="0"
+                            Grid.Column="1"
+                            Grid.RowSpan="2"
+                            Text="{Binding PairingLabel}"
+                            VerticalOptions="Center" />
+                    </Grid>
+                </DataTemplate>
+            </CollectionView.ItemTemplate>
+        </CollectionView>
+
+        <Label
+            Grid.Row="5"
+            Text="{Binding SelectionSummary}"
+            FontAttributes="Bold" />
+    </Grid>
+</ContentPage>
