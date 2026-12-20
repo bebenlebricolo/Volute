@@ -55,3 +55,9 @@ fp-info-cache
 .cache
 .vscode
 *.code-workspace
+
+
+# Rider cache
+.idea
+obj
+bin
