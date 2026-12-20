@@ -1,0 +1,38 @@
+<ContentPage
+    x:Class="VoluteProtoApp.ChartPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.Maui;assembly=LiveChartsCore.SkiaSharpView.Maui"
+    xmlns:viewModels="clr-namespace:VoluteProtoApp.ViewModels"
+    Title="Temperature chart">
+
+    <ContentPage.BindingContext>
+        <viewModels:ChartPageViewModel />
+    </ContentPage.BindingContext>
+
+    <Grid
+        Padding="24"
+        RowDefinitions="Auto,*,Auto"
+        RowSpacing="16">
+        <VerticalStackLayout Grid.Row="0" Spacing="8">
+            <Label
+                Text="Temperature smoke test"
+                Style="{StaticResource Headline}" />
+            <Label
+                Text="Fake data rendered with LiveCharts2 and SkiaSharp"
+                Style="{StaticResource SubHeadline}" />
+        </VerticalStackLayout>
+
+        <lvc:CartesianChart
+            Grid.Row="1"
+            MinimumHeightRequest="320"
+            Series="{Binding Series}"
+            XAxes="{Binding XAxes}"
+            YAxes="{Binding YAxes}" />
+
+        <Label
+            Grid.Row="2"
+            Text="24 deterministic samples. No Bluetooth connection is required for this page."
+            Opacity="0.7" />
+    </Grid>
+</ContentPage>

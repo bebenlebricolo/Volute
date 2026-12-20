@@ -8,4 +8,9 @@
         ContentTemplate="{DataTemplate local:MainPage}"
         Route="MainPage" />
 
+    <ShellContent
+        Title="Temperature chart"
+        ContentTemplate="{DataTemplate local:ChartPage}"
+        Route="ChartPage" />
+
 </Shell>
