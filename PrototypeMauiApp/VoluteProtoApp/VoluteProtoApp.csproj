@@ -3,10 +3,9 @@
 	<PropertyGroup>
 		<NetVersion>net11.0</NetVersion>
         <TargetFrameworks>$(NetVersion)-android;$(NetVersion)</TargetFrameworks>
-		<TargetFrameworks>net11.0-android</TargetFrameworks>
 		<TargetFrameworks Condition="!$([MSBuild]::IsOSPlatform('linux'))">$(TargetFrameworks);$(NetVersion)-ios</TargetFrameworks>
 
-		<OutputType>Exe</OutputType>
+		<OutputType Condition="'$(TargetFramework)' != '$(NetVersion)'">Exe</OutputType>
 		<RootNamespace>VoluteProtoApp</RootNamespace>
 		<UseMaui>true</UseMaui>
 		<SingleProject>true</SingleProject>
@@ -49,8 +48,9 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<PackageReference Include="Microsoft.Maui.Controls" Version="$(MauiVersion)" />
-		<PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="11.0.0" />
+		<PackageReference Include="Microsoft.Maui.Controls" Version="11.0.20" />
+		<PackageReference Include="Microsoft.Extensions.Logging.Debug" Version="11.0.1" />
+		<PackageReference Include="Syncfusion.Maui.Charts" Version="36.1.28" />
 	</ItemGroup>
 
 </Project>
