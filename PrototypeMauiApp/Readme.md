@@ -19,11 +19,17 @@ The first hardware target is a HC-0x module using Bluetooth Classic SPP. A Raspb
 
 The Shell currently provides three pages:
 
-1. `MainPage` - the template home page.
+1. `MainPage` - the themed console with theme selection and navigation.
 2. `BluetoothDevicesPage` - loads paired devices after the runtime permission request, discovers nearby Classic devices, merges them by address and tracks the selected device.
 3. `ChartPage` - displays deterministic fake temperatures through `ChartPageViewModel`.
 
 The device selection is only a UI selection for now. Opening an SPP socket and feeding real measurements into the chart are the next steps.
+
+## Appearance
+
+The application supports light and dark themes through `AppThemeBinding` and a semantic Volute palette. The Home page includes a **System / Light / Dark** picker which sets `Application.UserAppTheme`; `System` follows the Android theme.
+
+Cards, buttons, Shell colors, device rows and status messages use shared styles from `Resources/Styles`. `ChartPageViewModel.ApplyTheme` updates the LiveCharts line, labels and grid when `RequestedThemeChanged` fires, so the chart follows both the system theme and the manual picker.
 
 ## Bluetooth transport
 
@@ -76,6 +82,19 @@ dotnet build VoluteProtoApp/VoluteProtoApp.csproj -f net11.0-android
 
 The project also targets `net11.0` as a library for shared-code consumers and tests. Platform targets use `OutputType=Exe` through the conditional property in the project file. On non-Linux hosts, the iOS target is appended to the target list.
 
+## Tests and package management
+
+`Directory.Packages.props` centralizes package versions for every project under `PrototypeMauiApp`; `PackageReference` items therefore omit local `Version` attributes. The application keeps its validated .NET 11 package versions, including `Microsoft.Maui.Controls` 11.0.20 and LiveCharts 2.2.0.
+
+Run the complete solution tests with:
+
+```sh
+dotnet restore VoluteProtoApp.slnx
+dotnet test VoluteProtoApp.slnx
+```
+
+`VoluteProtoCore.Tests` covers `BluetoothDeviceInfo`, the unsupported service, `BluetoothDevicesViewModel` (loading, discovery, merging, errors, busy state and selection) and `ChartPageViewModel` (fake data, axes and theme changes). The native Android adapter and broadcast receiver require on-device validation and are not replaced by these unit tests.
+
 ## Design guidelines
 
 This application will have its own C# core projects:
@@ -83,4 +102,4 @@ This application will have its own C# core projects:
 * `VoluteProtocolClient` - a C# client that maps all the endpoints provided by the Volute prototype client protocol and allows sending commands over a Bluetooth link from the host device. The transport abstraction will support Android SPP first, then Android and iOS Bluetooth GATT endpoints.
 * `VoluteProtocolClient.Tests` - an NUnit project that tests the protocol client through unit testing. It will check contracts are met and generally secure development.
 
-These projects are planned for a later pass; they are not created by the current device-list and chart smoke tests.
+`VoluteProtoCore.Tests` already covers the current shared services and ViewModels. `VoluteProtocolClient` and its dedicated `VoluteProtocolClient.Tests` project remain planned for the protocol implementation.

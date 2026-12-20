@@ -1,23 +1,34 @@
-﻿namespace VoluteProtoApp;
+namespace VoluteProtoApp;
 
 public partial class MainPage : ContentPage
 {
-	int count = 0;
+    public MainPage()
+    {
+        InitializeComponent();
+        ThemePicker.SelectedIndex = Application.Current?.UserAppTheme switch
+        {
+            AppTheme.Light => 1,
+            AppTheme.Dark => 2,
+            _ => 0
+        };
+    }
 
-	public MainPage()
-	{
-		InitializeComponent();
-	}
+    private void OnThemeChanged(object? sender, EventArgs e)
+    {
+        if (Application.Current is null)
+            return;
 
-	private void OnCounterClicked(object? sender, EventArgs e)
-	{
-		count++;
+        Application.Current.UserAppTheme = ThemePicker.SelectedIndex switch
+        {
+            1 => AppTheme.Light,
+            2 => AppTheme.Dark,
+            _ => AppTheme.Unspecified
+        };
+    }
 
-		if (count == 1)
-			CounterBtn.Text = $"Clicked {count} time";
-		else
-			CounterBtn.Text = $"Clicked {count} times";
+    private async void OnBluetoothDevicesClicked(object? sender, EventArgs e) =>
+        await Shell.Current.GoToAsync("//BluetoothDevicesPage");
 
-		SemanticScreenReader.Announce(CounterBtn.Text);
-	}
+    private async void OnChartClicked(object? sender, EventArgs e) =>
+        await Shell.Current.GoToAsync("//ChartPage");
 }
