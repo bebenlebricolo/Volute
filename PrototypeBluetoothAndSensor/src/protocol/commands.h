@@ -118,6 +118,7 @@ typedef enum
     // Request sanitazing
     CMD_ERR_BAD_ARGS,               // Malformed or out-of-range arguments
     CMD_ERR_BAD_STATE,              // Command not available in the current working mode
+    CMD_ERR_UNINITIALIZED,          // Command handlers need to be initialized first with the command_handler_init(app_context_t * ctx)
 
     // Resource related
     CMD_ERR_NOT_FOUND,              // Requested sample/timestamp outside of what the memory holds

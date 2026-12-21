@@ -11,6 +11,9 @@
 #include "config.h"
 #include "session.h"
 
+// Used to access ring buffer related functions
+#include "data/ring_buffer.h"
+
 // ############################################################################################################
 // ####################################### Macros and definitions #############################################
 // ############################################################################################################
@@ -21,6 +24,11 @@
 #define VOLUTE_FIRMWARE_VERSION "0.1.0"
 #define VOLUTE_HARDWARE_NAME "PICO"
 
+#define TEMP_BUFF_LENGTH (16U)
+
+
+#define CHECK_CONTEXT() \
+ if(app_context == NULL || app_context->ring_buffer.buffer == NULL) return CMD_ERR_UNINITIALIZED;
 
 // ############################################################################################################
 // ############################### Local static functions declarations ########################################
@@ -33,6 +41,17 @@
  * @return command_error_t
  */
 static command_error_t write_empty_payload(uint16_t* payload_length);
+
+/**
+ * @brief central application context pointer.
+ */
+static app_context_t* app_context = NULL;
+
+bool command_handlers_init(app_context_t * const p_app_context)
+{
+    app_context = p_app_context;
+    return true;
+}
 
 // ############################################################################################################
 // ################################# Command handlers implementation ##########################################
@@ -59,6 +78,8 @@ command_error_t cmd_get_info(const command_message_t* request, char* payload, ui
 
 command_error_t cmd_set_mode(const command_message_t* request, char* payload, uint16_t payload_capacity, uint16_t* payload_length)
 {
+    (void) payload_capacity;
+
     // Pre-wired dependency: the config module owns the single firmware instance.
     config_t* config = config_get();
 
@@ -403,13 +424,51 @@ command_error_t cmd_set_logging_rate(const command_message_t* request, char* pay
 
 command_error_t cmd_get_temp(const command_message_t* request, char* payload, uint16_t payload_capacity, uint16_t* payload_length)
 {
-    (void)request;
-    (void)payload;
-    (void)payload_capacity;
+    CHECK_CONTEXT();
 
-    // TODO: fetch the latest sample through the ring_buffer C API.
-    *payload_length = 0;
-    return CMD_ERR_NOT_IMPLEMENTED;
+    (void)request;
+
+    ring_buffer_sample_t * sample;
+    ring_buffer_status_t status;
+    status = ring_buffer_get_current(&(app_context->ring_buffer), &sample);
+    if(RING_BUFFER_OK != status)
+    {
+        return CMD_ERR_UNKNOWN;
+    }
+
+    bool temp1_ok = temperature_sample_is_valid(&(sample->probe_1));
+    bool temp2_ok = temperature_sample_is_valid(&(sample->probe_2));
+
+    const char* format = "TEMP1=%s,TEMP2=%s,TIMESTAMP=%u";
+
+    char temp1_corrected_str[TEMP_BUFF_LENGTH] = {0};
+    char temp2_corrected_str[TEMP_BUFF_LENGTH] = {0};
+
+    if(temp1_ok)
+    {
+        snprintf(temp1_corrected_str, TEMP_BUFF_LENGTH, "%u", sample->probe_1.corrected);
+    }
+    else
+    {
+        snprintf(temp1_corrected_str, TEMP_BUFF_LENGTH, "NA");
+    }
+
+    if(temp2_ok)
+    {
+        snprintf(temp2_corrected_str, TEMP_BUFF_LENGTH, "%u", sample->probe_2.corrected);
+    }
+    else
+    {
+        snprintf(temp2_corrected_str, TEMP_BUFF_LENGTH, "NA");
+    }
+
+    const int written = snprintf(payload, payload_capacity,  format, temp1_corrected_str, temp2_corrected_str, sample->timestamp );
+    if( written < 0 || (uint16_t) written > payload_capacity)
+    {
+        return CMD_ERR_BAD_ARGS;
+    }
+    *payload_length = (uint16_t) written;
+    return CMD_ERR_OK;
 }
 
 command_error_t cmd_get_temp_uncalibrated(const command_message_t* request, char* payload, uint16_t payload_capacity, uint16_t* payload_length)

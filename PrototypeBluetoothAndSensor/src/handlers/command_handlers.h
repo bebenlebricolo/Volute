@@ -5,6 +5,7 @@
 extern "C" {
 #endif
 
+#include "app_context.h"
 #include "protocol/command_dispatcher.h"
 
 /**
@@ -32,6 +33,13 @@ extern "C" {
  * No runtime registration: the firmware command set is fixed at link time, and this const table lives in flash, not in RAM.
  */
 extern const command_handler_fn_t command_handler_table[CMD_UNKNOWN];
+
+/**
+ * @brief consumes an application context, used by the command handlers to access
+ * shared data.
+ * This includes the central ring buffer and the global application configuration (for now).
+ */
+bool command_handlers_init(app_context_t * const app_context);
 
 /**
  * @brief CMD_SET_MODE handler: switches the working mode (auto-logging or client/server).
