@@ -179,7 +179,7 @@ command_error_t cmd_cancel_paginated_session(const command_message_t* request, c
 command_error_t cmd_get_temp(const command_message_t* request, char* payload, uint16_t payload_capacity, uint16_t* payload_length);
 
 /**
- * @brief CMD_GET_TEMP_UNCALIBRATED handler: retrieves the (raw) current uncalibrated, uncorrected and unfiltered temperature sample (for the 2 probes).
+ * @brief CMD_GET_TEMP_UNCALIBRATED handler: retrieves the latest available uncalibrated, uncorrected and unfiltered temperature sample (for the 2 probes).
  *
  * ### Request format
  * ```
@@ -207,6 +207,7 @@ command_error_t cmd_get_temp_uncalibrated(const command_message_t* request, char
  *
  * ### Request format
  * ```
+ * // Note: only ONE decimal place is supported, the smaller digits are plainly ignored
  * "CMD|SET_CURRENT_TEMPERATURE|<SEQ>|<temp_celsius>"  // e.g. "CMD|SET_CURRENT_TEMPERATURE|<SEQ>|23.5"
  * ```
  *
