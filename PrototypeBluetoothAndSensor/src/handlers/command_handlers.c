@@ -107,7 +107,7 @@ command_error_t cmd_get_status(const command_message_t* request, char* payload, 
     const config_t* config = config_get();
 
     const char* mode_token = NULL;
-    (void) working_mode_to_string(config->working_mode, mode_token);
+    (void) working_mode_to_string(config->working_mode, &mode_token);
 
     // The config holds a single refresh rate / window size / smoothing flag shared by both
     // probes: TEMP1/TEMP2 mirror it until per-sensor config lands.
@@ -364,9 +364,9 @@ command_error_t cmd_get_logging_rate(const command_message_t* request, char* pay
 
     // Parse logging rate
     const char* rate = NULL;
-    if( false == logging_rate_to_string(config->auto_logging_rate, &rate))
+    if( false == auto_logging_rate_to_string(config->auto_logging_rate, &rate))
     {
-        (void) logging_rate_to_string(LOGGING_RATE_UNKNOWN, &rate);
+        (void) auto_logging_rate_to_string(LOGGING_RATE_UNKNOWN, &rate);
     }
 
     const int written = snprintf(payload, payload_capacity, "RATE=%s", rate);
@@ -387,7 +387,7 @@ command_error_t cmd_set_logging_rate(const command_message_t* request, char* pay
     // Decode logging rate
     auto_logging_rates_t rate;
     if((request->args_length == 0U)
-    || false == logging_rate_from_string((uint8_t)request->args_length, request->arguments, &rate)
+    || false == auto_logging_rate_from_string((uint8_t)request->args_length, request->arguments, &rate)
     || (rate == LOGGING_RATE_STOPPED))
     {
         return CMD_ERR_BAD_ARGS;
@@ -407,8 +407,7 @@ command_error_t cmd_get_temp(const command_message_t* request, char* payload, ui
     (void)payload;
     (void)payload_capacity;
 
-    // TODO: fetch the latest sample through a pure-C accessor over the ring buffer
-    // (data/ring_buffer is a C++ module today).
+    // TODO: fetch the latest sample through the ring_buffer C API.
     *payload_length = 0;
     return CMD_ERR_NOT_IMPLEMENTED;
 }

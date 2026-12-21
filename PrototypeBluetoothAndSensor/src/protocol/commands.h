@@ -67,7 +67,7 @@ typedef enum
      *
      * This request can be further refined by using request parameters.
      * - Timestamp parameter:
-     *   -> the MCU will look into its RingBuffer and find the closest available sample in memory.
+     *   -> the MCU will look into its ring buffer and find the closest available sample in memory.
      *   If the given timestamp is too far off, a default value will be returned.
      * - Sample index parameter:
      *   -> the MCU will look up a given sample index in the collection and return the closest item if no direct match is found.

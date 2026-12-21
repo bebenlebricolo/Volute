@@ -35,7 +35,7 @@ typedef struct
    */
   uint16_t corrected;
   uint16_t unfiltered; // Raw data + encoding ((MSB) valid probe -
-} TemperatureSample;
+} temperature_sample_t;
 
 /**
  * @brief Checks whether a temperature sample is valid or not.
@@ -45,7 +45,7 @@ typedef struct
  * @return true : sample is valid and can be used
  * @return false : sample is invalid and should not be used.
  */
-bool temperature_sample_is_valid(const TemperatureSample * const sample);
+bool temperature_sample_is_valid(const temperature_sample_t * const sample);
 
 /**
  * @brief Ring buffer sample structure, holds a single sample of temperature readings
@@ -72,9 +72,9 @@ typedef struct
    * The next 2 bits are used to encode 1/4 second increments, allowing us to have a resolution of 0.25 seconds (4 Hz) for the timestamp.
    */
   uint16_t timestamp;
-  TemperatureSample probe_1; // Corrected and uncorrected temperature readings for probe 1
-  TemperatureSample probe_2; // Corrected and uncorrected temperature readings for probe 2
-} RingBufferSample;
+  temperature_sample_t probe_1; // Corrected and uncorrected temperature readings for probe 1
+  temperature_sample_t probe_2; // Corrected and uncorrected temperature readings for probe 2
+} ring_buffer_sample_t;
 
 #ifdef __cplusplus
 }

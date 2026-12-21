@@ -32,7 +32,7 @@ typedef enum
  * @brief internal working modes lookup table.
  * Used to get a direct reference to const string buffers (when iterating over values)
  */
-const char* working_modes_lookup[MODE_UNKNOWN + 1];
+extern const char* working_modes_lookup[MODE_UNKNOWN + 1];
 
 /**
  * @brief Converts a working_modes_t enum to its string version.
@@ -42,7 +42,7 @@ const char* working_modes_lookup[MODE_UNKNOWN + 1];
  * @param[out] mode_str : receives the lookup table string (only modified when conversion is successful) - null terminated
  * @return true conversion succeeded ; false when it fails.
  */
-static bool working_mode_to_string(working_modes_t mode, const char** mode_str);
+bool working_mode_to_string(working_modes_t mode, const char** mode_str);
 
 /**
  * @brief Converts a refresh working modes value from its string form into its enum form.
@@ -53,7 +53,7 @@ static bool working_mode_to_string(working_modes_t mode, const char** mode_str);
  * @param[out] mode      : output enum form after conversion (left untouched on failure)
  * @return true conversion succeeded ; otherwise false
  */
-static bool working_mode_from_string(uint8_t str_length, const char* mode_str, working_modes_t* const mode);
+bool working_mode_from_string(uint8_t str_length, const char* mode_str, working_modes_t* const mode);
 
 // ######################################## Refresh rates enum #######################################
 

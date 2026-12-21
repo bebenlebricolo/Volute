@@ -247,8 +247,8 @@ Transport   SPP byte stream         | USB CDC byte stream | GATT NUS-style (RX c
 Framing     line text (\n)          | line text (\n)      | line text (\n, one frame ≤ 240 B per notification)
 Codec       CSV text                | CSV text today, protobuf possible later (magic byte)
 Handlers    cmd_set_mode, cmd_get_range, ...  (application layer: pre-wired to the
-            application modules — Config, RingBuffer, ... — never to the transport)
-App         Config, RingBuffer, transfer session (never aware of the protocol)
+            application modules — config, ring_buffer, ... — never to the transport)
+App         config, ring_buffer, transfer session (never aware of the protocol)
 ```
 
 * The firmware dispatcher (`command_dispatcher_dispatch(request, out_line, capacity)`) is

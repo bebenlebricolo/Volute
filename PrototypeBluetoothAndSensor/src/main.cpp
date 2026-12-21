@@ -71,9 +71,8 @@ static const bool DEBUG_RAW = true;           // append the raw MAX6675 frame to
 static const uint32_t RING_BUFFER_SIZE = 7200; // 30 minutes of samples at 4 Hz (7200 samples) -> 86400 bytes in RAM (12 bytes per sample)
 // Ring buffer allocation: static storage in RAM, no dynamic allocation (no malloc/free).
 // The buffer is initialized at boot and never freed.
-static RingBufferSample ring_buffer_storage[RING_BUFFER_SIZE];
-// Note: qualified with :: because Arduino.h pulls in arduino::RingBuffer, which would be ambiguous.
-static ::RingBuffer ring_buffer(ring_buffer_storage, RING_BUFFER_SIZE);
+static ring_buffer_sample_t ring_buffer_storage[RING_BUFFER_SIZE];
+static ring_buffer_t ring_buffer;
 static uint16_t ring_buffer_index = 0; // local sample index in the context of the ring buffer (wraps around at 65535)
 
 // Sliding windows
@@ -268,6 +267,7 @@ static bool init_bluetooth()
 // ---------------------------------------------------------------------------
 void setup()
 {
+    ring_buffer_init(&ring_buffer, ring_buffer_storage, RING_BUFFER_SIZE);
 
     pinMode(PIN_BUTTON, INPUT); // external pull-up + RC debounce, no internal pull-up needed
     pinMode(POWER_ON_LED, OUTPUT);
@@ -332,7 +332,7 @@ uint16_t temp_sample_read_raw_data(uint16_t temp_probe_full_payload)
     return raw_data;
 }
 
-bool read_temperature_sample_from_sensor(uint16_t sensor_payload, TemperatureSample& sample, SlidingWindow& window)
+bool read_temperature_sample_from_sensor(uint16_t sensor_payload, temperature_sample_t& sample, SlidingWindow& window)
 {
     bool read_successful = true;
     if(TemperatureSensorStatus::TSENSOR_STATUS_ALIVE == get_temp_sensor_status(sensor_payload))
@@ -515,7 +515,7 @@ static void read_temperature_sensors()
     temp_sensor_1_payload = read_temperature_hex(TEMP_PROBE_1_CS_PIN);
     temp_sensor_2_payload = read_temperature_hex(TEMP_PROBE_2_CS_PIN);
 
-    RingBufferSample ring_sample;
+    ring_buffer_sample_t ring_sample;
     bool read_ok = read_temperature_sample_from_sensor(temp_sensor_1_payload, ring_sample.probe_1, sliding_window_probe_1);
 #if LOG_DATA
     if(false == read_ok)
@@ -550,12 +550,12 @@ static void read_temperature_sensors()
     }
 #endif
 
-    ring_sample.index = ring_buffer_index;         // increment the local sample index (wraps around at 65535)
+    ring_sample.index = ring_buffer_index;         // local sample index (wraps around at 65535)
     ring_sample.timestamp = (uint16_t)(now / 250); // store the timestamp in 1/4 second increments (4 Hz)
 
-    if(ring_buffer.push(ring_sample) != RING_BUFFER_OK)
+    if(ring_buffer_push(&ring_buffer, &ring_sample) != RING_BUFFER_OK)
     {
-        // log_both(String("ERROR,RING_BUFFER_FULL,") + String(now / 1000.0, 2));
+        // log_both(String("ERROR,RING_BUFFER,") + String(now / 1000.0, 2));
     }
     else
     {

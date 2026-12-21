@@ -3,6 +3,7 @@
 // (typed accessor), never through a shared global.
 
 #include <stddef.h>
+#include <string.h>
 
 #include "config.h"
 
@@ -17,7 +18,7 @@ const char* working_modes_lookup[MODE_UNKNOWN + 1] =
  {
     [MODE_AUTO_LOGGING] = "AUTO",
     [MODE_SERVER] = "SERVER",
-    [MODE_SERVER] = "UNKNOWN"
+    [MODE_UNKNOWN] = "UNKNOWN"
 };
 
 #define WORKING_MODES_LOOKUP_COUNT (sizeof(working_modes_lookup) / sizeof(working_modes_lookup[0]))
