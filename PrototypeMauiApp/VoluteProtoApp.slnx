@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="VoluteProtoApp/VoluteProtoApp.csproj" />
+  <Project Path="VoluteProtoCore.Tests/VoluteProtoCore.Tests.csproj" />
+</Solution>

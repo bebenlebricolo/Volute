@@ -1,0 +1,21 @@
+<Shell
+    x:Class="VoluteProtoApp.AppShell"
+    xmlns:local="clr-namespace:VoluteProtoApp"
+    Title="VoluteProtoApp">
+
+    <ShellContent
+        Title="Home"
+        ContentTemplate="{DataTemplate local:MainPage}"
+        Route="MainPage" />
+
+    <ShellContent
+        Title="Bluetooth devices"
+        ContentTemplate="{DataTemplate local:BluetoothDevicesPage}"
+        Route="BluetoothDevicesPage" />
+
+    <ShellContent
+        Title="Temperature chart"
+        ContentTemplate="{DataTemplate local:ChartPage}"
+        Route="ChartPage" />
+
+</Shell>

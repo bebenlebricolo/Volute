@@ -1,0 +1,39 @@
+<ContentPage
+    x:Class="VoluteProtoApp.ChartPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    xmlns:lvc="clr-namespace:LiveChartsCore.SkiaSharpView.Maui;assembly=LiveChartsCore.SkiaSharpView.Maui"
+    xmlns:viewModels="clr-namespace:VoluteProtoApp.ViewModels"
+    Title="Temperature chart">
+
+    <ContentPage.BindingContext>
+        <viewModels:ChartPageViewModel />
+    </ContentPage.BindingContext>
+
+    <Grid
+        Padding="24"
+        RowDefinitions="Auto,*,Auto"
+        RowSpacing="18">
+        <VerticalStackLayout Grid.Row="0" Spacing="6">
+            <Label Text="TELEMETRY" Style="{StaticResource Eyebrow}" />
+            <Label Text="Temperature" Style="{StaticResource Headline}" />
+            <Label Text="LiveCharts2 / fake prototype data" Style="{StaticResource SubHeadline}" />
+        </VerticalStackLayout>
+
+        <Border Grid.Row="1" Style="{StaticResource Card}" Padding="12">
+            <lvc:CartesianChart
+                MinimumHeightRequest="360"
+                HorizontalOptions="Fill"
+                VerticalOptions="Fill"
+                Series="{Binding Series}"
+                XAxes="{Binding XAxes}"
+                YAxes="{Binding YAxes}" />
+        </Border>
+
+        <Border Grid.Row="2" Style="{StaticResource Card}" Padding="16">
+            <Label
+                Text="24 deterministic samples. No Bluetooth connection required."
+                Style="{StaticResource Caption}" />
+        </Border>
+    </Grid>
+</ContentPage>

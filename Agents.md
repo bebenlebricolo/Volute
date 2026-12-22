@@ -1,4 +1,4 @@
-# PicoReflowOven — Agent Guidelines
+# Volute — Agent Guidelines
 
 This file defines behavior and constraint rules for AI agents operating within this repository.
 
@@ -6,7 +6,7 @@ This file defines behavior and constraint rules for AI agents operating within t
 
 ## Project Context
 
-**PicoReflowOven** — DIY reflow oven built around a recalibrated **1500 W / 230 V domestic convection oven** controlled by a **Raspberry Pi Pico** (C++ / pico-sdk).
+**Volute** — DIY reflow oven built around a recalibrated **1500 W / 230 V domestic convection oven** controlled by a **Raspberry Pi Pico** (C++ / pico-sdk).
 
 - **Primary target:** low-temperature solder paste **Sn42Bi58** (melting point 138 °C, peak 170–180 °C).
 - **Secondary target (not excluded):** standard **SnAgCu / SAC305** profiles (melting point 217 °C, peak ~245–250 °C). SAC runs have specific safety and measurement implications — see *Safety Architecture* below. All procedures MUST state which profile family they apply to.
@@ -120,9 +120,19 @@ Label all technical claims with their source:
 
 - **Safety-critical content:** Never downplay or omit the safety architecture (thermal cutout, mechanical timer, bench mode conditions). Any document touching wiring, power, or operation MUST reference the applicable safety rules.
 - **Rejected decisions are closed:** Do not propose SSR-25DA, fuses/thermal fuses, cavity-gap fans, or reopening the triac choice unless new material facts emerge. Mark them as "rejected — do not reopen" if mentioned.
-- **Pinout is frozen at the as-built assignment** (schematic `Electronics/PicoReflowOven/PicoReflowOven.kicad_sch`, Nov 2026 — supersedes `Docs/InitialContext.md` §6): SPI0 on GP16–19 (MISO/CS0/SCK/MOSI) + CS1 on GP22 (manual GPIO); I2C0 on GP20/21 (OLED J3, external 4.7 kΩ pull-ups R4/R5 to 3V3); UART1 on GP4/5 (HC-05 via J8); triac GP15, buzzer GP8, case fan GP6 (all BC337 NPN low-side); status LED GP9; encoder GP10/11; buttons GP12/13 (Edit/Back); TFT on GP0/1/3 (J7). Full table in `Readme.md` / `Firmware/Readme.md`. Firmware must use it as-is. HC-05 control lines: `BL_ENABLE` on GP2 (J8.6), `BL_STATE` on GP7 (J8.1); only GP14 and GP26–28 remain free.
+- **Pinout is frozen at the as-built assignment** (schematic `Electronics/Volute/Volute.kicad_sch`, Nov 2026 — supersedes `Docs/InitialContext.md` §6): SPI0 on GP16–19 (MISO/CS0/SCK/MOSI) + CS1 on GP22 + CS2 on GP5 (manual GPIO); I2C0 on GP20/21 (OLED J3, external 4.7 kΩ pull-ups R4/R5 to 3V3); UART0 on GP0/1 (HC-05 via J8 — pin labeling still [OPEN] in the schematic; GP4/5 are taken by `TFT_SD`/`SPI_CS2`, earlier docs listing the UART on GP4/5 are superseded); triac GP15, buzzer GP8, case fan GP6 (all BC337 NPN low-side); status LED GP9; encoder GP10/11; buttons GP12/13 (Edit/Back); TFT_RESET/TFT_SD on GP3/4 (J7). Full table in `Readme.md` / `Firmware/Readme.md`. Firmware must use it as-is. HC-05 control lines: `BL_ENABLE` on GP2 (J8.6), `BL_STATE` on GP7 (J8.1); only GP14 and GP26–28 remain free.
 - **Autonomy of the Pico:** Never design a feature where the PC supervises the hot chain. PC/Bluetooth links are observers only.
 - **Profile-dependent cutoffs:** Firmware cutoffs MUST follow the selected profile and mode — SnBi autonomous ~230 °C board-probe cutoff (with the ~210–220 °C hardware cutout in series); SAC/bench ceiling ~300 °C logical. Never apply the SnBi cutoff to a SAC run, nor run SAC with the SnBi cutout connected.
 - **SAC = bench mode only (decided):** every SAC run requires bench conditions — cutout disconnected, operator present, mechanical timer armed, logical cutoffs ~300 °C. Never defeat or bypass the thermal cutout (e.g. forced air cooling to shift its trip point — rejected).
 - **Two profile families:** SnBi (primary) and SAC305 (secondary). Every procedure, log, and run record must state which profile it applies to.
 - **Language of code comments and identifiers:** English. French only in user-facing conversation.
+- **Coding style — pure C modules** (`PrototypeBluetoothAndSensor/src/protocol/`, `src/handlers/`, `src/config.*`, `src/tools/`): functions, variables and **types** (enum types included) in `snake_case` lowercase with the `_t` suffix (`command_message_t`, `command_t`, `line_reader_error_t`, `command_parser_parse_message`). Enum **values** are constants: `UPPER_SNAKE_CASE`, prefixed by their enum family in `commands.h` (`CMD_SET_MODE`, `CMD_GET_STATUS`, …). Macros in `UPPER_SNAKE_CASE`. No CamelCase in pure C. The C++ glue (`main.cpp`, Arduino classes such as `RingBuffer`, `SlidingWindow`, `BluetoothSppDevice`) keeps the Arduino CamelCase convention — the snake_case rule applies to C code only. Formatting of the pure C modules is codified in `PrototypeBluetoothAndSensor/.clang-format` (Allman braces, 4-space indent, no space before parens, left pointer alignment, 120 columns, one argument per line when a call wraps) — run `clang-format -i` on those files; note clang-format will join short signatures/calls that fit on one line, it never wraps unnecessarily.
+- **File layout in pure C modules** (sections delimited by `// ###...` banner comments, visible in the editor minimap):
+  1. includes
+  2. macros / preprocessor directives
+  3. local custom types
+  4. local static variables (including enum lookup tables)
+  5. local static function declarations, each with a doxygen comment (map of the file at a glance)
+  6. implementations of the public functions declared in the headers
+  7. implementations of the local static helpers, at the END of the file
+- **Enum <-> string conversion pattern:** any enum that must be converted in either direction gets its own `static const char*` lookup table indexed by enum value, plus exactly two converters: `<name>_to_string(enum value, char** out_str)` and `<name>_from_string(uint8_t str_length, const char* str, <enum_t>* out_enum)`. Both return `bool` and leave the output untouched on failure; string matching is case-insensitive on the exact input length (payload tokens are case-insensitive; the wire frame itself stays case-sensitive).

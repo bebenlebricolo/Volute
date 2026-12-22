@@ -1,0 +1,65 @@
+<ContentPage
+    x:Class="VoluteProtoApp.MainPage"
+    xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    Title="Home">
+
+    <ScrollView>
+        <VerticalStackLayout Padding="24" Spacing="20">
+            <VerticalStackLayout Spacing="6">
+                <Label Text="VOLUTE / PROTOTYPE" Style="{StaticResource Eyebrow}" />
+                <Label Text="Hardware console" Style="{StaticResource Headline}" />
+                <Label
+                    Text="Bluetooth prototyping, telemetry and configuration."
+                    Style="{StaticResource SubHeadline}" />
+            </VerticalStackLayout>
+
+            <BoxView Style="{StaticResource AccentBar}" />
+
+            <Border Style="{StaticResource Card}">
+                <VerticalStackLayout Spacing="12">
+                    <Label Text="SYSTEM STATUS" Style="{StaticResource Eyebrow}" />
+                    <Label Text="Ready to connect" Style="{StaticResource CardTitle}" />
+                    <Label
+                        Text="Classic SPP for HC-0x modules. BLE GATT is planned for the Pico W."
+                        Style="{StaticResource BodySecondary}" />
+                    <Label Text="Android prototype" Style="{StaticResource StatusText}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <Border Style="{StaticResource Card}">
+                <VerticalStackLayout Spacing="14">
+                    <Label Text="APPEARANCE" Style="{StaticResource Eyebrow}" />
+                    <Label Text="Choose a theme" Style="{StaticResource CardTitle}" />
+                    <Picker
+                        x:Name="ThemePicker"
+                        Title="Theme"
+                        Style="{StaticResource ThemePicker}"
+                        SelectedIndexChanged="OnThemeChanged">
+                        <Picker.Items>
+                            <x:String>System</x:String>
+                            <x:String>Light</x:String>
+                            <x:String>Dark</x:String>
+                        </Picker.Items>
+                    </Picker>
+                </VerticalStackLayout>
+            </Border>
+
+            <Label Text="WORKSPACE" Style="{StaticResource Eyebrow}" />
+            <Button
+                Text="Bluetooth devices"
+                Clicked="OnBluetoothDevicesClicked"
+                HorizontalOptions="Fill" />
+            <Button
+                Text="Temperature chart"
+                Style="{StaticResource SecondaryButton}"
+                Clicked="OnChartClicked"
+                HorizontalOptions="Fill" />
+
+            <Label
+                Text="Prototype build / .NET MAUI"
+                Style="{StaticResource Caption}"
+                HorizontalOptions="Center" />
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>
