@@ -13,27 +13,25 @@ The point here is to try out:
 
 Android is the first target. The project also has a conditional iOS target for non-Linux hosts, but iOS has not been validated yet.
 
-The first hardware target is a HC-0x module using Bluetooth Classic SPP. A Raspberry Pico W using Bluetooth LE GATT is the planned future transport. Keeping the transport behind an abstraction will allow the protocol client and the UI to remain independent from these hardware choices.
+The first hardware target is a HC-0x module using Bluetooth Classic SPP. A Raspberry Pico W using Bluetooth LE GATT is the planned future transport. The protocol client and the UI are independent from the transport, so a GATT transport can be added later without changing the command codec.
 
 ## Application flow
 
 The Shell currently provides three pages:
 
 1. `MainPage` - the themed console with theme selection and navigation.
-2. `BluetoothDevicesPage` - loads paired devices after the runtime permission request, discovers nearby Classic devices, merges them by address and tracks the selected device.
-3. `ChartPage` - displays deterministic fake temperatures through `ChartPageViewModel`.
-
-The device selection is only a UI selection for now. Opening an SPP socket and feeding real measurements into the chart are the next steps.
+2. `BluetoothDevicesPage` - loads paired devices after the runtime permission request, discovers nearby Classic devices, merges them by address and tracks the selected device. **Connect** opens the SPP socket, calls `GET_INFO`, then selects `AUTO` mode for `EVT|TEMP` telemetry. **Disconnect** closes the transport.
+3. `ChartPage` - consumes temperature samples from the shared protocol client and displays TEMP1/TEMP2 series. The deterministic fake-data constructor remains available for tests and design-time use.
 
 ## Appearance
 
 The application supports light and dark themes through `AppThemeBinding` and a semantic Volute palette. The Home page includes a **System / Light / Dark** picker which sets `Application.UserAppTheme`; `System` follows the Android theme.
 
-Cards, buttons, Shell colors, device rows and status messages use shared styles from `Resources/Styles`. `ChartPageViewModel.ApplyTheme` updates the LiveCharts line, labels and grid when `RequestedThemeChanged` fires, so the chart follows both the system theme and the manual picker.
+Cards, buttons, Shell colors, device rows and status messages use shared styles from `Resources/Styles`. `ChartPageViewModel.ApplyTheme` updates the LiveCharts line, labels and grid when `RequestedThemeChanged` fires, so the chart follows both the system theme and the manual picker without discarding samples.
 
 ## Bluetooth transport
 
-For the HC-0x prototype, the Android implementation will use the native `Android.Bluetooth` APIs and `BluetoothSocket` with the standard SPP UUID:
+For the HC-0x prototype, `Platforms/Android/AndroidSppTransport.cs` uses the native `Android.Bluetooth` APIs and `BluetoothSocket` with the standard SPP UUID:
 
 ```text
 00001101-0000-1000-8000-00805F9B34FB
@@ -41,29 +39,35 @@ For the HC-0x prototype, the Android implementation will use the native `Android
 
 No Bluetooth NuGet package is required for this Android SPP implementation. `Plugin.BLE` is reserved for the future Pico W GATT transport; it does not implement Bluetooth Classic SPP.
 
-`BluetoothDevicesPage` lists paired devices and discovers nearby Classic devices through `IBluetoothDeviceService`. The Android implementation uses `BluetoothAdapter` and discovery broadcasts; other targets currently report a clear not-supported error. Selecting a device updates the page selection only.
-
-The Bluetooth socket implementation itself is not written yet. The current pass provides the device-list flow and permissions; connecting to the selected device is the next step.
+`BluetoothDevicesPage` lists paired devices and discovers nearby Classic devices through `IBluetoothDeviceService`. The Android implementation uses `BluetoothAdapter` and discovery broadcasts; other targets currently report a clear not-supported error.
 
 ### Android permissions
 
 The application supports both device discovery and SPP connections. `Platforms/Android/AndroidManifest.xml` declares:
 
-* `BLUETOOTH` and `BLUETOOTH_ADMIN` on Android 11 and lower.
+* `BLUETOOTH` and `BLUETOOTH_ADMIN` on all API levels. These are normal install-time permissions, retained for OEM RFCOMM implementations that still check the legacy permission on Android 12+; they do not produce a runtime prompt.
 * `ACCESS_FINE_LOCATION` on Android 11 and lower for device discovery.
-* `BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT` on Android 12 and higher.
+* `BLUETOOTH_SCAN` and `BLUETOOTH_CONNECT` on Android 12 and higher, requested at runtime.
 
 `BLUETOOTH_SCAN` uses `neverForLocation` because the application does not derive physical location from scan results. On Android 11 and lower, location services must also be enabled for discovery.
 
-`Platforms/Android/BluetoothPermissions.cs` provides `RequestAsync(Activity)` for the runtime permission request. `BluetoothDeviceService` calls it before paired-device listing and discovery, and `MainActivity` forwards Android's permission result to this helper. A denied request can require the user to grant the permission from Android system settings.
+`Platforms/Android/BluetoothPermissions.cs` provides `RequestAsync(Activity)` for the runtime permission request. The device and SPP services call it before listing, discovery or connection, and `MainActivity` forwards Android's permission result to this helper. A denied request can require the user to grant the permission from Android system settings.
 
-## Chart smoke test
+## Protocol client
 
-`ChartPage` is a small rendering smoke test using LiveCharts2 and SkiaSharp. It displays 24 deterministic fake temperature samples and does not require Bluetooth or a protocol client.
+`Protocol/VoluteProtocolClient.cs` exposes the firmware command set and keeps one request in flight at a time. `ProtocolCodec` encodes `CMD` and `NEXT` frames and parses `OK`, `ERR` and `EVT` frames, including empty OK payloads with or without the trailing pipe. `ProtocolLineDecoder` reassembles partial chunks, accepts CRLF, handles multiple frames per chunk and resynchronizes after malformed or oversized lines.
 
-The page is registered as the `ChartPage` Shell route and appears alongside Home and Bluetooth devices. Its `ChartPageViewModel` owns the fake data, series and axes. LiveCharts2 and SkiaSharp are initialized with `UseLiveCharts()` and `UseSkiaSharp()` in `MauiProgram.cs`; both calls are required.
+Responses are correlated by their echoed `SEQ` and have a configurable timeout. `ERR` responses become `ProtocolErrorException`; unknown error tokens remain generic protocol failures. `GET_INFO`, `GET_STATUS`, `GET_TEMP` and `GET_TEMP_UNCAL` also have typed response models.
 
-The package is `LiveChartsCore.SkiaSharpView.Maui`; its core is MIT-licensed and does not require a Syncfusion license key. Syncfusion was evaluated initially but is not used by the current prototype.
+The client exposes the implemented configuration commands (`SET_MODE`, sensor/log rates, window size, smoothing, session cancellation and `CLEAR_MEMORY`) and the draft wire commands (`SET_TEMP_CAL`, `SET_TIME`, `GET_TEMP_SAMPLE`, `GET_TEMP_RANGE` and `NEXT`). The draft commands are exposed for wire compatibility, but the current firmware answers them with `NOT_IMPLEMENTED` or `BAD_STATE`; their future pagination grammar is not emulated by the app.
+
+## Temperature samples and chart
+
+`EVT|TEMP|<t>,<p1>,<p2>` is decoded by `TemperatureSample`: `t` is in quarter-second units and each probe is either an invariant-culture Celsius value or `NA`. `TemperatureSeriesBuilder` converts samples to chart points, preserves invalid probes as gaps, ignores duplicates/out-of-order samples, bounds the buffer and unwraps the uint16 timestamp at 65536.
+
+`ChartPageViewModel` subscribes to the shared client while the page is visible and builds two LiveCharts series, TEMP1 and TEMP2, against uptime in seconds. Each series keeps an `ObservableCollection<ObservablePoint>`: new samples are appended without replacing the series or its `Values` collection, and the oldest point is removed only when the buffer capacity is exceeded. Changing the theme rebuilds the paints without clearing the samples.
+
+LiveCharts2 and SkiaSharp are initialized with `UseLiveCharts()` and `UseSkiaSharp()` in `MauiProgram.cs`; both calls are required. The package is `LiveChartsCore.SkiaSharpView.Maui`; its core is MIT-licensed and does not require a Syncfusion license key.
 
 ## Build
 
@@ -76,11 +80,11 @@ Prerequisites:
 From this directory:
 
 ```sh
-dotnet restore VoluteProtoApp/VoluteProtoApp.csproj
-dotnet build VoluteProtoApp/VoluteProtoApp.csproj -f net11.0-android
+dotnet restore VoluteProtoApp.slnx
+dotnet build VoluteProtoApp.slnx
 ```
 
-The project also targets `net11.0` as a library for shared-code consumers and tests. Platform targets use `OutputType=Exe` through the conditional property in the project file. On non-Linux hosts, the iOS target is appended to the target list.
+The application also targets `net11.0` as a library for shared-code consumers and tests. Platform targets use `OutputType=Exe` through the conditional property in the project file. On non-Linux hosts, the iOS target is appended to the target list.
 
 ## Tests and package management
 
@@ -93,13 +97,8 @@ dotnet restore VoluteProtoApp.slnx
 dotnet test VoluteProtoApp.slnx
 ```
 
-`VoluteProtoCore.Tests` covers `BluetoothDeviceInfo`, the unsupported service, `BluetoothDevicesViewModel` (loading, discovery, merging, errors, busy state and selection) and `ChartPageViewModel` (fake data, axes and theme changes). The native Android adapter and broadcast receiver require on-device validation and are not replaced by these unit tests.
+`VoluteProtoCore.Tests` covers the protocol codec, stream reassembly, command correlation, errors and timeouts, temperature parsing, timestamp wrapping, Bluetooth device ViewModels, connection flow and chart ViewModels. The native Android adapter, SPP socket and broadcast receiver require on-device validation and are not replaced by these unit tests.
 
 ## Design guidelines
 
-This application will have its own C# core projects:
-
-* `VoluteProtocolClient` - a C# client that maps all the endpoints provided by the Volute prototype client protocol and allows sending commands over a Bluetooth link from the host device. The transport abstraction will support Android SPP first, then Android and iOS Bluetooth GATT endpoints.
-* `VoluteProtocolClient.Tests` - an NUnit project that tests the protocol client through unit testing. It will check contracts are met and generally secure development.
-
-`VoluteProtoCore.Tests` already covers the current shared services and ViewModels. `VoluteProtocolClient` and its dedicated `VoluteProtocolClient.Tests` project remain planned for the protocol implementation.
+The protocol client currently lives in `VoluteProtoApp/Protocol` and can be extracted into a reusable project later. `VoluteProtoCore.Tests` already covers the current shared services, protocol client and ViewModels. A dedicated `VoluteProtocolClient.Tests` project can be added if the client is extracted; the future GATT transport should implement `IProtocolTransport` rather than duplicate the codec.

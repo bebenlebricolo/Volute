@@ -2,6 +2,7 @@ using LiveChartsCore.SkiaSharpView.Maui;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using SkiaSharp.Views.Maui.Controls.Hosting;
+using VoluteProtoApp.Protocol;
 using VoluteProtoApp.Services;
 using VoluteProtoApp.ViewModels;
 
@@ -23,12 +24,16 @@ public static class MauiProgram
 			});
 
 	builder.Services.AddTransient<BluetoothDevicesPage>();
-	builder.Services.AddTransient<BluetoothDevicesViewModel>();
+	builder.Services.AddSingleton<BluetoothDevicesViewModel>();
+	builder.Services.AddTransient<ChartPage>();
 #if ANDROID
 	builder.Services.AddSingleton<IBluetoothDeviceService, BluetoothDeviceService>();
+	builder.Services.AddSingleton<IProtocolTransport, AndroidSppTransport>();
 #else
 	builder.Services.AddSingleton<IBluetoothDeviceService, UnsupportedBluetoothDeviceService>();
+	builder.Services.AddSingleton<IProtocolTransport, UnsupportedProtocolTransport>();
 #endif
+	builder.Services.AddSingleton<VoluteProtocolClient>();
 
 #if DEBUG
 		builder.Logging.AddDebug();

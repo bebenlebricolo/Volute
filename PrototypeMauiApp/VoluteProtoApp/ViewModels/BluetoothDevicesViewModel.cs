@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Runtime.CompilerServices;
+using VoluteProtoApp.Protocol;
 using VoluteProtoApp.Services;
 
 namespace VoluteProtoApp.ViewModels;
@@ -8,17 +9,30 @@ namespace VoluteProtoApp.ViewModels;
 public sealed class BluetoothDevicesViewModel : INotifyPropertyChanged
 {
     private readonly IBluetoothDeviceService _deviceService;
+    private readonly VoluteProtocolClient? _protocolClient;
     private bool _initialized;
     private bool _isBusy;
+    private bool _isConnected;
     private string _statusMessage = "Load paired devices or start a discovery.";
     private string _errorMessage = string.Empty;
     private BluetoothDeviceInfo? _selectedDevice;
 
-    public BluetoothDevicesViewModel(IBluetoothDeviceService deviceService)
+    public BluetoothDevicesViewModel(
+        IBluetoothDeviceService deviceService,
+        VoluteProtocolClient? protocolClient = null)
     {
         _deviceService = deviceService;
+        _protocolClient = protocolClient;
         RefreshCommand = new Command(async () => await RefreshAsync(), () => !IsBusy);
         DiscoverCommand = new Command(async () => await DiscoverAsync(), () => !IsBusy);
+        ConnectCommand = new Command(async () => await ConnectAsync(), () => CanConnect);
+        DisconnectCommand = new Command(async () => await DisconnectAsync(), () => CanDisconnect);
+
+        if (_protocolClient is not null)
+        {
+            _protocolClient.Disconnected += OnProtocolDisconnected;
+            _protocolClient.Error += OnProtocolError;
+        }
     }
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -26,6 +40,8 @@ public sealed class BluetoothDevicesViewModel : INotifyPropertyChanged
     public ObservableCollection<BluetoothDeviceInfo> Devices { get; } = new();
     public Command RefreshCommand { get; }
     public Command DiscoverCommand { get; }
+    public Command ConnectCommand { get; }
+    public Command DisconnectCommand { get; }
 
     public bool IsBusy
     {
@@ -33,12 +49,28 @@ public sealed class BluetoothDevicesViewModel : INotifyPropertyChanged
         private set
         {
             if (SetProperty(ref _isBusy, value))
+                UpdateCommandStates();
+        }
+    }
+
+    public bool IsConnected
+    {
+        get => _isConnected;
+        private set
+        {
+            if (SetProperty(ref _isConnected, value))
             {
-                RefreshCommand.ChangeCanExecute();
-                DiscoverCommand.ChangeCanExecute();
+                OnPropertyChanged(nameof(ConnectionStatus));
+                OnPropertyChanged(nameof(CanConnect));
+                OnPropertyChanged(nameof(CanDisconnect));
+                UpdateCommandStates();
             }
         }
     }
+
+    public string ConnectionStatus => IsConnected ? "Connected" : "Disconnected";
+    public bool CanConnect => !IsBusy && !IsConnected && SelectedDevice is not null && _protocolClient is not null;
+    public bool CanDisconnect => !IsBusy && IsConnected && _protocolClient is not null;
 
     public string StatusMessage
     {
@@ -64,7 +96,11 @@ public sealed class BluetoothDevicesViewModel : INotifyPropertyChanged
         set
         {
             if (SetProperty(ref _selectedDevice, value))
+            {
                 OnPropertyChanged(nameof(SelectionSummary));
+                OnPropertyChanged(nameof(CanConnect));
+                UpdateCommandStates();
+            }
         }
     }
 
@@ -108,6 +144,39 @@ public sealed class BluetoothDevicesViewModel : INotifyPropertyChanged
             : $"{devices.Length} device(s) found.";
     });
 
+    public Task ConnectAsync() => RunExclusiveAsync(async () =>
+    {
+        var device = SelectedDevice;
+        if (device is null || _protocolClient is null)
+            return;
+
+        try
+        {
+            StatusMessage = $"Connecting to {device.DisplayName}…";
+            await _protocolClient.ConnectAsync(device.Id);
+            var info = await _protocolClient.GetInfoAsync();
+            await _protocolClient.SetModeAsync(WorkingMode.Auto);
+            IsConnected = true;
+            StatusMessage = $"Connected to {info.HardwareName} / FW {info.FirmwareVersion}. EVT|TEMP enabled.";
+        }
+        catch
+        {
+            _protocolClient.Disconnect();
+            IsConnected = false;
+            throw;
+        }
+    });
+
+    public Task DisconnectAsync() => RunExclusiveAsync(async () =>
+    {
+        if (_protocolClient is null)
+            return;
+
+        await Task.Run(() => _protocolClient.Disconnect());
+        IsConnected = false;
+        StatusMessage = "Disconnected.";
+    });
+
     private async Task RunExclusiveAsync(Func<Task> action)
     {
         if (IsBusy)
@@ -141,6 +210,28 @@ public sealed class BluetoothDevicesViewModel : INotifyPropertyChanged
             Devices.Add(device);
 
         SelectedDevice = null;
+    }
+
+    private void OnProtocolDisconnected(object? sender, EventArgs args) =>
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            IsConnected = false;
+            StatusMessage = "Bluetooth disconnected.";
+        });
+
+    private void OnProtocolError(object? sender, ProtocolClientErrorEventArgs args) =>
+        MainThread.BeginInvokeOnMainThread(() =>
+        {
+            ErrorMessage = args.Exception.Message;
+            StatusMessage = "Protocol error.";
+        });
+
+    private void UpdateCommandStates()
+    {
+        RefreshCommand.ChangeCanExecute();
+        DiscoverCommand.ChangeCanExecute();
+        ConnectCommand.ChangeCanExecute();
+        DisconnectCommand.ChangeCanExecute();
     }
 
     private bool SetProperty<T>(ref T field, T value, [CallerMemberName] string? propertyName = null)

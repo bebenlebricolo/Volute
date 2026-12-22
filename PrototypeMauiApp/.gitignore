@@ -1,0 +1,2 @@
+# The repository-wide KiCad *.xml rule must not hide the Android manifest.
+!VoluteProtoApp/Platforms/Android/AndroidManifest.xml

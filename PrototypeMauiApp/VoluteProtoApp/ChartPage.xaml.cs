@@ -1,30 +1,36 @@
+using VoluteProtoApp.Protocol;
 using VoluteProtoApp.ViewModels;
 
 namespace VoluteProtoApp;
 
 public partial class ChartPage : ContentPage
 {
-    private ChartPageViewModel? _viewModel;
+    private readonly ChartPageViewModel _viewModel;
 
-    public ChartPage()
+    public ChartPage(VoluteProtocolClient client)
     {
+        _viewModel = new ChartPageViewModel(
+            client,
+            Application.Current?.RequestedTheme ?? AppTheme.Light);
         InitializeComponent();
-        _viewModel = BindingContext as ChartPageViewModel;
+        BindingContext = _viewModel;
     }
 
     protected override void OnAppearing()
     {
         base.OnAppearing();
+        _viewModel.Attach();
         if (Application.Current is null)
             return;
 
         Application.Current.RequestedThemeChanged -= OnRequestedThemeChanged;
         Application.Current.RequestedThemeChanged += OnRequestedThemeChanged;
-        _viewModel?.ApplyTheme(Application.Current.RequestedTheme);
+        _viewModel.ApplyTheme(Application.Current.RequestedTheme);
     }
 
     protected override void OnDisappearing()
     {
+        _viewModel.Detach();
         if (Application.Current is not null)
             Application.Current.RequestedThemeChanged -= OnRequestedThemeChanged;
 
@@ -32,5 +38,5 @@ public partial class ChartPage : ContentPage
     }
 
     private void OnRequestedThemeChanged(object? sender, AppThemeChangedEventArgs e) =>
-        _viewModel?.ApplyTheme(e.RequestedTheme);
+        _viewModel.ApplyTheme(e.RequestedTheme);
 }

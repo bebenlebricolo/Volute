@@ -82,9 +82,20 @@
         </CollectionView>
 
         <Border Grid.Row="4" Style="{StaticResource Card}" Padding="16">
-            <VerticalStackLayout Spacing="8">
+            <VerticalStackLayout Spacing="12">
                 <Label Text="SELECTED DEVICE" Style="{StaticResource Eyebrow}" />
                 <Label Text="{Binding SelectionSummary}" Style="{StaticResource BodySecondary}" />
+                <Label Text="{Binding ConnectionStatus}" Style="{StaticResource BadgeText}" />
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                    <Button
+                        Text="Connect"
+                        Command="{Binding ConnectCommand}" />
+                    <Button
+                        Grid.Column="1"
+                        Text="Disconnect"
+                        Style="{StaticResource SecondaryButton}"
+                        Command="{Binding DisconnectCommand}" />
+                </Grid>
             </VerticalStackLayout>
         </Border>
     </Grid>
