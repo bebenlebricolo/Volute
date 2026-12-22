@@ -178,6 +178,8 @@ Notes:
   probe reads `NA`. `TIMESTAMP` is in 1/4 second units since startup.
 * `SET_WINDOW_SIZE` accepts 1 to `SLIDING_WINDOW_BUFFER_SIZE` samples (5 today): both live
   windows are resized immediately and the config mirrors the applied value.
+* Sensor sampling runs at the `SET_SENSOR_RATE` period (ring buffer fill rate, all modes).
+  In `MODE_AUTO_LOGGING`, the `EVT|TEMP` telemetry is emitted at the `SET_LOG_RATE` period.
 
 ## Sample addressing (MODE_SERVER)
 
@@ -243,9 +245,10 @@ EVT|BUTTON|<t>,<pressed|released>
 EVT|PROBE|<probe>,<connected|lost>
 ```
 
-(Not emitted by the firmware yet: the event encoder exists and is unit-tested, but no code path
-sends `EVT` frames today. Exact event payloads will be aligned with the existing log lines during
-implementation.)
+(Only `EVT|TEMP` is emitted today: in `MODE_AUTO_LOGGING`, at the period configured by
+`SET_LOG_RATE`, with payload `<t>,<p1>,<p2>` — `t` in 1/4 s units since startup, temperatures
+in °C with two decimals (`NA` when a probe is invalid). `EVT|BUTTON` and `EVT|PROBE` are not
+emitted yet.)
 
 # Error codes
 

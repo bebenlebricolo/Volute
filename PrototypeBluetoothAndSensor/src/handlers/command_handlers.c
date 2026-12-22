@@ -26,8 +26,9 @@
 
 #define TEMP_BUFF_LENGTH (16U)
 
-#define CHECK_CONTEXT() \
- if(app_context == NULL || app_context->ring_buffer.buffer == NULL) return CMD_ERR_UNINITIALIZED;
+#define CHECK_CONTEXT()                                                                                                                              \
+    if(app_context == NULL || app_context->ring_buffer.buffer == NULL)                                                                               \
+        return CMD_ERR_UNINITIALIZED;
 
 // ############################################################################################################
 // ############################### Local static functions declarations ########################################
@@ -66,7 +67,7 @@ static void format_raw_celsius(char* const out, const uint16_t capacity, const u
  */
 static app_context_t* app_context = NULL;
 
-bool command_handlers_init(app_context_t * const p_app_context)
+bool command_handlers_init(app_context_t* const p_app_context)
 {
     app_context = p_app_context;
     return true;
@@ -97,18 +98,18 @@ command_error_t cmd_get_info(const command_message_t* request, char* payload, ui
 
 command_error_t cmd_set_mode(const command_message_t* request, char* payload, uint16_t payload_capacity, uint16_t* payload_length)
 {
-    (void) payload_capacity;
+    (void)payload_capacity;
 
     // Pre-wired dependency: the config module owns the single firmware instance.
     config_t* config = config_get();
 
     // Args grammar: auto | server (see the protocol doc)
     const char* applied_token = NULL;
-    for(uint8_t i = 0; i < MODE_UNKNOWN ; i++)
+    for(uint8_t i = 0; i < MODE_UNKNOWN; i++)
     {
         if(0 == strcasecmp(request->arguments, working_modes_lookup[i]))
         {
-            config->working_mode = (working_modes_t) i;
+            config->working_mode = (working_modes_t)i;
             applied_token = working_modes_lookup[i];
             break;
         }
@@ -125,7 +126,7 @@ command_error_t cmd_set_mode(const command_message_t* request, char* payload, ui
     session_clear(true);
 
     // OK payload: the applied mode token
-    const uint16_t length = (uint16_t) strlen(applied_token);
+    const uint16_t length = (uint16_t)strlen(applied_token);
     memcpy(payload, applied_token, length);
     *payload_length = length;
 
@@ -147,14 +148,14 @@ command_error_t cmd_get_status(const command_message_t* request, char* payload, 
     const config_t* config = config_get();
 
     const char* mode_token = NULL;
-    (void) working_mode_to_string(config->working_mode, &mode_token);
+    (void)working_mode_to_string(config->working_mode, &mode_token);
 
     // The config holds a single refresh rate / window size / smoothing flag shared by both
     // probes: TEMP1/TEMP2 mirror it until per-sensor config lands.
     const char* rate = NULL;
     if(false == refresh_rate_to_string(config->sensor_refresh_rate, &rate))
     {
-        (void) refresh_rate_to_string(REFRESH_RATE_UNKNOWN, &rate);
+        (void)refresh_rate_to_string(REFRESH_RATE_UNKNOWN, &rate);
     }
 
     const unsigned window = config->smoothing_window_size;
@@ -232,9 +233,7 @@ command_error_t cmd_set_sensors_refresh_rate(const command_message_t* request, c
     refresh_rates_t rate;
     const bool conversion_status = refresh_rate_from_string((uint8_t)request->args_length, request->arguments, &rate);
 
-    if((request->args_length == 0U)
-    || (false == conversion_status)
-    || (REFRESH_RATE_STOPPED == rate))
+    if((request->args_length == 0U) || (false == conversion_status) || (REFRESH_RATE_STOPPED == rate))
     {
         return CMD_ERR_BAD_ARGS;
     }
@@ -249,9 +248,9 @@ command_error_t cmd_get_sensors_refresh_rate(const command_message_t* request, c
 
     const config_t* config = config_get();
     const char* rate = NULL;
-    if( false == refresh_rate_to_string(config->sensor_refresh_rate, &rate))
+    if(false == refresh_rate_to_string(config->sensor_refresh_rate, &rate))
     {
-        (void) refresh_rate_to_string(REFRESH_RATE_UNKNOWN, &rate);
+        (void)refresh_rate_to_string(REFRESH_RATE_UNKNOWN, &rate);
     }
 
     // For now, both sensor share the same refresh rate.
@@ -283,8 +282,7 @@ command_error_t cmd_set_sensors_sliding_window_size(const command_message_t* req
 
     // Multi-sensor assignment form (TEMPX=5, ...): recognized by the grammar but needs
     // per-sensor config, which does not exist yet.
-    if((request->args_length != 0U)
-    && (strchr(request->arguments, '=') != NULL))
+    if((request->args_length != 0U) && (strchr(request->arguments, '=') != NULL))
     {
         return CMD_ERR_NOT_IMPLEMENTED;
     }
@@ -294,17 +292,13 @@ command_error_t cmd_set_sensors_sliding_window_size(const command_message_t* req
     const uint32_t size = strtoul(request->arguments, &end, 10);
 
     // Args check
-    if((request->args_length == 0U)
-    || (end == request->arguments)
-    || (*end != '\0')
-    || (size == 0U)
-    || (size > SLIDING_WINDOW_BUFFER_SIZE))
+    if((request->args_length == 0U) || (end == request->arguments) || (*end != '\0') || (size == 0U) || (size > SLIDING_WINDOW_BUFFER_SIZE))
     {
         return CMD_ERR_BAD_ARGS;
     }
 
     // Resize both live windows immediately, then mirror the applied size in the config.
-    uint8_t new_size = (uint8_t) size;
+    uint8_t new_size = (uint8_t)size;
     bool success = sliding_window_set_max_size(&app_context->s1, new_size);
     success &= sliding_window_set_max_size(&app_context->s2, new_size);
     if(false == success)
@@ -418,9 +412,9 @@ command_error_t cmd_get_logging_rate(const command_message_t* request, char* pay
 
     // Parse logging rate
     const char* rate = NULL;
-    if( false == auto_logging_rate_to_string(config->auto_logging_rate, &rate))
+    if(false == auto_logging_rate_to_string(config->auto_logging_rate, &rate))
     {
-        (void) auto_logging_rate_to_string(LOGGING_RATE_UNKNOWN, &rate);
+        (void)auto_logging_rate_to_string(LOGGING_RATE_UNKNOWN, &rate);
     }
 
     const int written = snprintf(payload, payload_capacity, "RATE=%s", rate);
@@ -440,9 +434,8 @@ command_error_t cmd_set_logging_rate(const command_message_t* request, char* pay
 
     // Decode logging rate
     auto_logging_rates_t rate;
-    if((request->args_length == 0U)
-    || false == auto_logging_rate_from_string((uint8_t)request->args_length, request->arguments, &rate)
-    || (rate == LOGGING_RATE_STOPPED))
+    if((request->args_length == 0U) || false == auto_logging_rate_from_string((uint8_t)request->args_length, request->arguments, &rate)
+       || (rate == LOGGING_RATE_STOPPED))
     {
         return CMD_ERR_BAD_ARGS;
     }
@@ -461,7 +454,7 @@ command_error_t cmd_get_temp(const command_message_t* request, char* payload, ui
 
     (void)request;
 
-    ring_buffer_sample_t * sample;
+    ring_buffer_sample_t* sample;
     ring_buffer_status_t status;
     status = ring_buffer_get_current(&(app_context->ring_buffer), &sample);
     if(RING_BUFFER_OK != status)
@@ -511,7 +504,7 @@ command_error_t cmd_get_temp_uncalibrated(const command_message_t* request, char
 
     (void)request;
 
-    ring_buffer_sample_t * sample;
+    ring_buffer_sample_t* sample;
     ring_buffer_status_t status;
     status = ring_buffer_get_current(&(app_context->ring_buffer), &sample);
     if(RING_BUFFER_OK != status)
@@ -643,8 +636,6 @@ command_error_t cmd_clear_memory(const command_message_t* request, char* payload
 // ############################################################################################################
 // ########################## Local static functions implementations ###########################################
 // ############################################################################################################
-
-
 
 // SET/CANCEL ack: empty payload (protocol doc: OK|<NAME>|<SEQ> with an empty payload).
 static command_error_t write_empty_payload(uint16_t* payload_length)

@@ -15,9 +15,10 @@
 #include "protocol/commands.h"
 #include "protocol/line_reader.h"
 
-#include "protocol/command_dispatcher.h"
-#include "protocol/command_parser.h"
 #include "handlers/command_handlers.h"
+#include "protocol/command_dispatcher.h"
+#include "protocol/command_encoder.h"
+#include "protocol/command_parser.h"
 
 #include "tools/debug_line_reader.h"
 
@@ -104,7 +105,9 @@ static void init_usb_serial_logging()
 }
 
 // ---------------------------------------------------------------------------
-// Logging: every line goes to the USB serial port AND to the HC-06
+// Logging: debug lines are USB-only (log_usb) so the Bluetooth channel stays a clean
+// protocol stream. log_both() is reserved for protocol frames (EVT telemetry) that must
+// reach the BT client while remaining visible on the USB console.
 // ---------------------------------------------------------------------------
 static void log_both(const String& line, BluetoothSppDevice& ble_device)
 {
@@ -310,17 +313,17 @@ void setup()
     bool bt_init_success = init_bluetooth();
     if(bt_spp.device_kind == BleDeviceKind::BLE_SPP_HC_06)
     {
-        log_both("[BOOT] HC-06: EN/STATE pads not wired on module, software probing", bt_spp);
+        log_usb("[BOOT] HC-06: EN/STATE pads not wired on module, software probing");
     }
 
     // Bluetooth health check ?
     if(!bt_init_success)
     {
-        log_both("[BOOT] Pico thermocouple ready (degraded mode: bluetooth failed to boot)", bt_spp);
+        log_usb("[BOOT] Pico thermocouple ready (degraded mode: bluetooth failed to boot)");
     }
     else
     {
-        log_both("[BOOT] Pico thermocouple + Bluetooth logger ready", bt_spp);
+        log_usb("[BOOT] Pico thermocouple + Bluetooth logger ready");
     }
 
     // Line reader handles
@@ -491,14 +494,167 @@ static void handle_bluetooth_rx_message(BluetoothSppDevice& bt_spp)
 }
 
 // ---------------------------------------------------------------------------
-// Temperature sampling: 4 Hz (max rate of the MAX6675, ~220 ms per conversion)
+// Temperature sampling and auto-logging: periods driven by the config module
+// (SET_SENSOR_RATE / SET_LOG_RATE), re-read on every call so rate changes apply immediately.
+// ---------------------------------------------------------------------------
+
+/**
+ * @brief Maps a configured sensor refresh rate to its sampling period in milliseconds.
+ * @return the period in ms, 0 when the rate is STOPPED (sampling paused), READ_INTERVAL_MS
+ * for UNKNOWN (keeps the firmware default).
+ */
+static uint32_t refresh_rate_period_ms(const refresh_rates_t rate)
+{
+    switch(rate)
+    {
+        case REFRESH_RATE_STOPPED:
+            return 0U;
+        case REFRESH_RATE_60S:
+            return 60000U;
+        case REFRESH_RATE_30S:
+            return 30000U;
+        case REFRESH_RATE_20S:
+            return 20000U;
+        case REFRESH_RATE_10S:
+            return 10000U;
+        case REFRESH_RATE_5S:
+            return 5000U;
+        case REFRESH_RATE_1HZ:
+            return 1000U;
+        case REFRESH_RATE_2HZ:
+            return 500U;
+        case REFRESH_RATE_4HZ:
+            return 250U;
+        default:
+            return READ_INTERVAL_MS;
+    }
+}
+
+/**
+ * @brief Maps a configured auto-logging rate to its telemetry period in milliseconds.
+ * @return the period in ms, 0 when the rate is STOPPED (logging paused), READ_INTERVAL_MS
+ * for UNKNOWN (keeps the firmware default).
+ */
+static uint32_t logging_rate_period_ms(const auto_logging_rates_t rate)
+{
+    switch(rate)
+    {
+        case LOGGING_RATE_STOPPED:
+            return 0U;
+        case LOGGING_RATE_60S:
+            return 60000U;
+        case LOGGING_RATE_30S:
+            return 30000U;
+        case LOGGING_RATE_20S:
+            return 20000U;
+        case LOGGING_RATE_10S:
+            return 10000U;
+        case LOGGING_RATE_5S:
+            return 5000U;
+        case LOGGING_RATE_1HZ:
+            return 1000U;
+        case LOGGING_RATE_2HZ:
+            return 500U;
+        case LOGGING_RATE_4HZ:
+            return 250U;
+        default:
+            return READ_INTERVAL_MS;
+    }
+}
+
+/**
+ * @brief Formats a probe sample as Celsius with two decimals (e.g. "23.50"), or "NA" when
+ * the probe sample is invalid. `corrected` holds tenths of a degree.
+ */
+static void format_sample_celsius(char* const out, const uint16_t capacity, const temperature_sample_t& sample)
+{
+    if(false == temperature_sample_is_valid(&sample))
+    {
+        snprintf(out, capacity, "%s", "NA");
+        return;
+    }
+    snprintf(out, capacity, "%u.%02u", sample.corrected / 10U, (sample.corrected % 10U) * 10U);
+}
+
+/**
+ * @brief Emits the periodic EVT|TEMP telemetry frame (protocol doc) in MODE_AUTO_LOGGING, at
+ * the configured logging rate. Reads the latest ring buffer sample; does nothing in
+ * MODE_SERVER, when the rate is STOPPED, or while no sample has been captured yet.
+ */
+static void log_temperatures()
+{
+    static uint32_t lastLog = 0;
+
+    const config_t* config = config_get();
+    if(config->working_mode != MODE_AUTO_LOGGING)
+    {
+        return; // server mode: log nothing, wait for client requests
+    }
+
+    const uint32_t period_ms = logging_rate_period_ms(config->auto_logging_rate);
+    if(period_ms == 0U)
+    {
+        return; // STOPPED: logging paused
+    }
+
+    const uint32_t now = millis();
+    if(now - lastLog < period_ms)
+    {
+        return;
+    }
+    lastLog = now;
+
+    ring_buffer_sample_t sample;
+    if(ring_buffer_get_current_copy(&application_context.ring_buffer, &sample) != RING_BUFFER_OK)
+    {
+        return; // no sample captured yet
+    }
+
+    // Payload: <timestamp (1/4 s units)>,<p1>,<p2> — temperatures in °C with two decimals.
+    char probe_1_str[16] = {0};
+    char probe_2_str[16] = {0};
+    format_sample_celsius(probe_1_str, sizeof(probe_1_str), sample.probe_1);
+    format_sample_celsius(probe_2_str, sizeof(probe_2_str), sample.probe_2);
+
+    char payload[64] = {0};
+    const int payload_length = snprintf(payload, sizeof(payload), "%u,%s,%s", sample.timestamp, probe_1_str, probe_2_str);
+    if((payload_length <= 0) || ((uint32_t)payload_length >= sizeof(payload)))
+    {
+        return; // defensive: the payload is short, this cannot happen
+    }
+
+    event_message_t event{};
+    event.type = MESSAGE_TYPE_EVENT;
+    event.event_name = "TEMP";
+    event.payload = payload;
+    event.payload_length = (uint32_t)payload_length;
+
+    char line[COMMAND_DISPATCHER_RESPONSE_PAYLOAD_SIZE] = {0};
+    uint32_t line_length = 0U;
+    if(false == command_encoder_write_event(&event, line, sizeof(line), &line_length))
+    {
+        return; // defensive: the payload is short, encoding cannot fail here
+    }
+
+    // The encoded frame carries its own '\n': strip it, log_both() re-appends exactly one
+    // terminator per transport (BT send + USB println).
+    if((line_length > 0U) && (line[line_length - 1U] == '\n'))
+    {
+        line[line_length - 1U] = '\0';
+    }
+    log_both(String(line), bt_spp);
+}
+
+// ---------------------------------------------------------------------------
+// Temperature sampling: max rate of the MAX6675 is 4 Hz (~220 ms per conversion)
 // ---------------------------------------------------------------------------
 
 /**
  * @brief Reads both MAX6675 probes, decodes the samples and pushes them into the ring buffer.
  *
- * Self-paced: does nothing until READ_INTERVAL_MS has elapsed since the last read. The raw
- * 16-bit frames are kept in static storage between calls.
+ * Self-paced: does nothing until the configured sensor refresh rate period has elapsed since
+ * the last read (STOPPED pauses sampling). The raw 16-bit frames are kept in static storage
+ * between calls.
  */
 static void read_temperature_sensors()
 {
@@ -507,7 +663,8 @@ static void read_temperature_sensors()
     static uint16_t temp_sensor_2_payload = 0;
 
     uint32_t now = millis();
-    if(now - lastRead < READ_INTERVAL_MS)
+    const uint32_t period_ms = refresh_rate_period_ms(config_get()->sensor_refresh_rate);
+    if((period_ms == 0U) || (now - lastRead < period_ms))
     {
         return;
     }
@@ -533,7 +690,7 @@ static void read_temperature_sensors()
         uint16_t whole_part = ring_sample.probe_1.corrected / 10U;
         uint16_t tenth_part = ring_sample.probe_1.corrected % 10U;
         snprintf(msg, LOG_BUF_SIZE, "[LOG] TEMP%d: %d.%d°C", 1, whole_part, tenth_part);
-        log_both(msg, bt_spp);
+        log_usb(msg);
     }
 #endif
 
@@ -550,7 +707,7 @@ static void read_temperature_sensors()
         uint16_t whole_part = ring_sample.probe_2.corrected / 10U;
         uint16_t tenth_part = ring_sample.probe_2.corrected % 10U;
         snprintf(msg, LOG_BUF_SIZE, "[LOG] TEMP%d: %d.%d°C", 2, whole_part, tenth_part);
-        log_both(msg, bt_spp);
+        log_usb(msg);
     }
 #endif
 
@@ -593,20 +750,20 @@ static void handle_button()
         press_start = now;
         long_press_fired = false;
         digitalWrite(STATUS_LED, HIGH); // toggle the onboard LED
-        log_both(String("EVENT,BUTTON,") + String(now / 1000.0, 2), bt_spp);
+        log_usb(String("EVENT,BUTTON,") + String(now / 1000.0, 2));
     }
     else if(last_button_state == LOW && state == HIGH)
     {
         digitalWrite(STATUS_LED, LOW); // toggle the onboard LED
-        log_both(String("EVENT,BUTTON_RELEASE,") + String(now / 1000.0, 2), bt_spp);
+        log_usb(String("EVENT,BUTTON_RELEASE,") + String(now / 1000.0, 2));
     }
 
     // Long press: held for 2 s -> log it, give the BT TX line a moment to drain, then reboot.
     if(state == LOW && !long_press_fired && (now - press_start >= BUTTON_LONG_PRESS_MS))
     {
         long_press_fired = true;
-        log_both("[BOOT] Long press detected, rebooting...", bt_spp);
-        delay(200); // let the UART ISR flush the pending TX bytes before resetting
+        log_usb("[BOOT] Long press detected, rebooting...");
+        delay(200); // let the USB console flush the pending TX bytes before resetting
         watchdog_reboot(0, 0, 1);
         while(true)
             ;
@@ -624,8 +781,11 @@ void loop()
     // --- incoming SPP data: drain it and echo it on the USB console ---
     handle_bluetooth_rx_message(bt_spp);
 
-    // --- temperature sampling at 4 Hz (max rate of the MAX6675) ---
+    // --- temperature sampling at the configured refresh rate ---
     read_temperature_sensors();
+
+    // --- periodic EVT|TEMP telemetry in auto-logging mode, at the configured logging rate ---
+    log_temperatures();
 
     // --- push button: short press = event, long press (2 s) = reboot ---
     handle_button();
