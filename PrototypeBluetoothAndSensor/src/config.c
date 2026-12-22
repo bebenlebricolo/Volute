@@ -165,3 +165,15 @@ bool working_mode_from_string(uint8_t str_length, const char* mode_str, working_
     }
     return false;
 }
+
+void config_init(config_t * const conf)
+{
+    conf->auto_logging_rate = LOGGING_RATE_1HZ;
+    conf->sensor_refresh_rate = REFRESH_RATE_4HZ;
+    conf->smoothing_enabled = true;
+
+    // FIXME: redundant with the app_context s1 and s2 sliding window objects
+    conf->smoothing_window_size = 5U;
+
+    conf->working_mode = MODE_AUTO_LOGGING;
+}

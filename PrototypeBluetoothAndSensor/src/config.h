@@ -159,6 +159,11 @@ typedef struct
  */
 config_t* config_get(void);
 
+/**
+ * @brief inits the configuration structure to its defaults
+ */
+void config_init(config_t * const conf);
+
 #ifdef __cplusplus
 }
 #endif

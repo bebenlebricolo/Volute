@@ -5,8 +5,10 @@
 // For watchdog based reboot
 #include "hardware/watchdog.h"
 
+#include "app_context.h"
 #include "bluetooth/bluetooth.h"
 #include "config.h"
+
 #include "data/ring_buffer.h"
 #include "data/temperature_sample.h"
 #include "filters/sliding_window.h"
@@ -75,9 +77,7 @@ static ring_buffer_sample_t ring_buffer_storage[RING_BUFFER_SIZE];
 static ring_buffer_t ring_buffer;
 static uint16_t ring_buffer_index = 0; // local sample index in the context of the ring buffer (wraps around at 65535)
 
-// Sliding windows
-static SlidingWindow sliding_window_probe_1; // sliding window for probe 1
-static SlidingWindow sliding_window_probe_2; // sliding window for probe 2
+static app_context_t application_context;
 
 // Line reader handles
 static line_reader_handle_t bluetooth_reader;
@@ -269,6 +269,9 @@ void setup()
 {
     ring_buffer_init(&ring_buffer, ring_buffer_storage, RING_BUFFER_SIZE);
 
+    // Init context (blank)
+    app_context_init(&application_context);
+
     pinMode(PIN_BUTTON, INPUT); // external pull-up + RC debounce, no internal pull-up needed
     pinMode(POWER_ON_LED, OUTPUT);
     pinMode(STATUS_LED, OUTPUT);
@@ -332,7 +335,7 @@ uint16_t temp_sample_read_raw_data(uint16_t temp_probe_full_payload)
     return raw_data;
 }
 
-bool read_temperature_sample_from_sensor(uint16_t sensor_payload, temperature_sample_t& sample, SlidingWindow& window)
+bool read_temperature_sample_from_sensor(uint16_t sensor_payload, temperature_sample_t& sample, sliding_window_t& window)
 {
     bool read_successful = true;
     if(TemperatureSensorStatus::TSENSOR_STATUS_ALIVE == get_temp_sensor_status(sensor_payload))
@@ -347,7 +350,7 @@ bool read_temperature_sample_from_sensor(uint16_t sensor_payload, temperature_sa
         // Smoothing enabled ?
         if(config_get()->smoothing_enabled)
         {
-            sample.corrected = window.smooth(tenth_degree_data);
+            sample.corrected = sliding_window_smooth(&window, tenth_degree_data);
         }
         else
         {
@@ -516,7 +519,7 @@ static void read_temperature_sensors()
     temp_sensor_2_payload = read_temperature_hex(TEMP_PROBE_2_CS_PIN);
 
     ring_buffer_sample_t ring_sample;
-    bool read_ok = read_temperature_sample_from_sensor(temp_sensor_1_payload, ring_sample.probe_1, sliding_window_probe_1);
+    bool read_ok = read_temperature_sample_from_sensor(temp_sensor_1_payload, ring_sample.probe_1, application_context.s1);
 #if LOG_DATA
     if(false == read_ok)
     {
@@ -533,7 +536,7 @@ static void read_temperature_sensors()
     }
 #endif
 
-    read_ok = read_temperature_sample_from_sensor(temp_sensor_2_payload, ring_sample.probe_2, sliding_window_probe_2);
+    read_ok = read_temperature_sample_from_sensor(temp_sensor_2_payload, ring_sample.probe_2, application_context.s2);
 #if LOG_DATA
     if(false == read_ok)
     {
