@@ -26,7 +26,6 @@
 
 #define TEMP_BUFF_LENGTH (16U)
 
-
 #define CHECK_CONTEXT() \
  if(app_context == NULL || app_context->ring_buffer.buffer == NULL) return CMD_ERR_UNINITIALIZED;
 
@@ -41,6 +40,26 @@
  * @return command_error_t
  */
 static command_error_t write_empty_payload(uint16_t* payload_length);
+
+/**
+ * @brief Formats a temperature held in tenths of a degree (the `corrected` encoding, see main.cpp
+ * sample acquisition) as Celsius with two decimals, e.g. 235 -> "23.50".
+ *
+ * @param[out] out      : output buffer receiving the NUL-terminated string
+ * @param[in]  capacity : output buffer capacity
+ * @param[in]  tenths   : temperature in tenths of a degree
+ */
+static void format_tenths_celsius(char* const out, const uint16_t capacity, const uint16_t tenths);
+
+/**
+ * @brief Formats a raw MAX6675 sample (UQ10.2 fixed point, quarter-degrees — the `unfiltered`
+ * encoding) as Celsius with two decimals, e.g. 94 -> "23.50", 93 -> "23.25".
+ *
+ * @param[out] out      : output buffer receiving the NUL-terminated string
+ * @param[in]  capacity : output buffer capacity
+ * @param[in]  raw      : raw 12-bit sample (validity MSB must be clear, checked by the caller)
+ */
+static void format_raw_celsius(char* const out, const uint16_t capacity, const uint16_t raw);
 
 /**
  * @brief central application context pointer.
@@ -257,6 +276,8 @@ command_error_t cmd_set_sensors_sliding_window_size(const command_message_t* req
                                                     uint16_t payload_capacity,
                                                     uint16_t* payload_length)
 {
+    CHECK_CONTEXT();
+
     (void)payload;
     (void)payload_capacity;
 
@@ -277,23 +298,22 @@ command_error_t cmd_set_sensors_sliding_window_size(const command_message_t* req
     || (end == request->arguments)
     || (*end != '\0')
     || (size == 0U)
-    || (size > UINT8_MAX))
+    || (size > SLIDING_WINDOW_BUFFER_SIZE))
     {
         return CMD_ERR_BAD_ARGS;
     }
 
-    // The config stores the window size; the live SlidingWindow instances (C++ module) are
-    // meant to be resized from this value by the main loop. TODO: apply immediately through
-    // a pure-C bridge over the sliding window module.
+    // Resize both live windows immediately, then mirror the applied size in the config.
     uint8_t new_size = (uint8_t) size;
-    config_get()->smoothing_window_size = new_size;
     bool success = sliding_window_set_max_size(&app_context->s1, new_size);
     success &= sliding_window_set_max_size(&app_context->s2, new_size);
-
     if(false == success)
     {
         return CMD_ERR_BAD_ARGS;
     }
+
+    // Update the config last, when we managed to set the new size.
+    config_get()->smoothing_window_size = new_size;
     return write_empty_payload(payload_length);
 }
 
@@ -302,11 +322,13 @@ command_error_t cmd_get_sensors_sliding_window_size(const command_message_t* req
                                                     uint16_t payload_capacity,
                                                     uint16_t* payload_length)
 {
+    CHECK_CONTEXT();
+
     (void)request;
 
     // Read directly from sliding windows handlers
     uint8_t s1_size = app_context->s1.size;
-    uint8_t s2_size = app_context->s1.size;
+    uint8_t s2_size = app_context->s2.size;
 
     const int written = snprintf(payload, payload_capacity, "TEMP1=%u,TEMP2=%u", s1_size, s2_size);
     if((written < 0) || ((uint32_t)written >= payload_capacity))
@@ -444,7 +466,8 @@ command_error_t cmd_get_temp(const command_message_t* request, char* payload, ui
     status = ring_buffer_get_current(&(app_context->ring_buffer), &sample);
     if(RING_BUFFER_OK != status)
     {
-        return CMD_ERR_UNKNOWN;
+        // Empty ring buffer: no sample held in memory.
+        return CMD_ERR_NOT_FOUND;
     }
 
     bool temp1_ok = temperature_sample_is_valid(&(sample->probe_1));
@@ -457,28 +480,28 @@ command_error_t cmd_get_temp(const command_message_t* request, char* payload, ui
 
     if(temp1_ok)
     {
-        snprintf(temp1_corrected_str, TEMP_BUFF_LENGTH, "%u", sample->probe_1.corrected);
+        format_tenths_celsius(temp1_corrected_str, TEMP_BUFF_LENGTH, sample->probe_1.corrected);
     }
     else
     {
-        snprintf(temp1_corrected_str, TEMP_BUFF_LENGTH, "NA");
+        strcpy(temp1_corrected_str, "NA");
     }
 
     if(temp2_ok)
     {
-        snprintf(temp2_corrected_str, TEMP_BUFF_LENGTH, "%u", sample->probe_2.corrected);
+        format_tenths_celsius(temp2_corrected_str, TEMP_BUFF_LENGTH, sample->probe_2.corrected);
     }
     else
     {
-        snprintf(temp2_corrected_str, TEMP_BUFF_LENGTH, "NA");
+        strcpy(temp2_corrected_str, "NA");
     }
 
-    const int written = snprintf(payload, payload_capacity,  format, temp1_corrected_str, temp2_corrected_str, sample->timestamp );
-    if( written < 0 || (uint16_t) written > payload_capacity)
+    const int written = snprintf(payload, payload_capacity, format, temp1_corrected_str, temp2_corrected_str, sample->timestamp);
+    if((written < 0) || ((uint32_t)written >= payload_capacity))
     {
         return CMD_ERR_BAD_ARGS;
     }
-    *payload_length = (uint16_t) written;
+    *payload_length = (uint16_t)written;
     return CMD_ERR_OK;
 }
 
@@ -493,7 +516,7 @@ command_error_t cmd_get_temp_uncalibrated(const command_message_t* request, char
     status = ring_buffer_get_current(&(app_context->ring_buffer), &sample);
     if(RING_BUFFER_OK != status)
     {
-        return CMD_ERR_UNKNOWN;
+        return CMD_ERR_NOT_FOUND;
     }
 
     bool temp1_ok = temperature_sample_is_valid(&(sample->probe_1));
@@ -506,28 +529,28 @@ command_error_t cmd_get_temp_uncalibrated(const command_message_t* request, char
 
     if(temp1_ok)
     {
-        snprintf(temp1_uncal_str, TEMP_BUFF_LENGTH, "%u", sample->probe_1.unfiltered);
+        format_raw_celsius(temp1_uncal_str, TEMP_BUFF_LENGTH, sample->probe_1.unfiltered);
     }
     else
     {
-        snprintf(temp1_uncal_str, TEMP_BUFF_LENGTH, "NA");
+        strcpy(temp1_uncal_str, "NA");
     }
 
     if(temp2_ok)
     {
-        snprintf(temp2_uncal_str, TEMP_BUFF_LENGTH, "%u", sample->probe_2.unfiltered);
+        format_raw_celsius(temp2_uncal_str, TEMP_BUFF_LENGTH, sample->probe_2.unfiltered);
     }
     else
     {
-        snprintf(temp2_uncal_str, TEMP_BUFF_LENGTH, "NA");
+        strcpy(temp2_uncal_str, "NA");
     }
 
-    const int written = snprintf(payload, payload_capacity,  format, temp1_uncal_str, temp2_uncal_str, sample->timestamp );
-    if( written < 0 || (uint16_t) written > payload_capacity)
+    const int written = snprintf(payload, payload_capacity, format, temp1_uncal_str, temp2_uncal_str, sample->timestamp);
+    if((written < 0) || ((uint32_t)written >= payload_capacity))
     {
         return CMD_ERR_BAD_ARGS;
     }
-    *payload_length = (uint16_t) written;
+    *payload_length = (uint16_t)written;
     return CMD_ERR_OK;
 }
 
@@ -598,15 +621,20 @@ command_error_t cmd_set_rtc_time(const command_message_t* request, char* payload
 
 command_error_t cmd_clear_memory(const command_message_t* request, char* payload, uint16_t payload_capacity, uint16_t* payload_length)
 {
+    CHECK_CONTEXT();
+
     (void)request;
     (void)payload;
     (void)payload_capacity;
 
+    // MUST terminate any active paginated session (protocol doc), like CMD_SET_MODE.
+    session_clear(true);
+
     ring_buffer_status_t status = ring_buffer_clear(&app_context->ring_buffer, true);
     if(RING_BUFFER_OK != status)
     {
-        // Encode the error here ?
-        return CMD_ERR_BAD_ARGS;
+        // Defensive: CHECK_CONTEXT() already guarantees an attached buffer.
+        return CMD_ERR_UNKNOWN;
     }
 
     return write_empty_payload(payload_length);
@@ -623,4 +651,14 @@ static command_error_t write_empty_payload(uint16_t* payload_length)
 {
     *payload_length = 0;
     return CMD_ERR_OK;
+}
+
+static void format_tenths_celsius(char* const out, const uint16_t capacity, const uint16_t tenths)
+{
+    snprintf(out, capacity, "%u.%02u", tenths / 10U, (tenths % 10U) * 10U);
+}
+
+static void format_raw_celsius(char* const out, const uint16_t capacity, const uint16_t raw)
+{
+    snprintf(out, capacity, "%u.%02u", raw / 4U, (raw % 4U) * 25U);
 }

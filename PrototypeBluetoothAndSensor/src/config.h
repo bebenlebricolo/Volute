@@ -11,8 +11,7 @@ extern "C" {
 /**
  * @brief Default smoothing window size (number of samples).
  * @note mirrors SLIDING_WINDOW_BUFFER_SIZE from the sliding window module: kept here as
- *  a plain macro so this header stays pure C (the sliding window header is still C++ for
- *  now).
+ *  a plain macro so this header stays pure C.
  */
 #define CONFIG_DEFAULT_SMOOTHING_WINDOW_SIZE (5U)
 

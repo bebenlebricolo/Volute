@@ -22,6 +22,9 @@
 
 #include "config.h"
 
+#include "app_context.h"
+#include "command_handlers.h"
+
 // ---------------------------------------------------------------------------
 // helpers
 // ---------------------------------------------------------------------------
@@ -40,11 +43,37 @@ static bool parse_copy(const char* line, command_message_t* msg)
     return command_parser_parse_message(line_buffer, (uint32_t)len, msg);
 }
 
+// Application context the handlers are pre-wired to: re-initialized before each test so
+// the ring buffer and the sliding windows start from a clean state.
+static app_context_t test_context;
+static ring_buffer_sample_t test_storage[8];
+
+static void push_test_sample(const uint16_t index,
+                             const uint16_t timestamp,
+                             const uint16_t p1_corrected,
+                             const uint16_t p1_unfiltered,
+                             const uint16_t p2_corrected,
+                             const uint16_t p2_unfiltered)
+{
+    ring_buffer_sample_t sample = {0};
+    sample.index = index;
+    sample.timestamp = timestamp;
+    sample.probe_1.corrected = p1_corrected;
+    sample.probe_1.unfiltered = p1_unfiltered;
+    sample.probe_2.corrected = p2_corrected;
+    sample.probe_2.unfiltered = p2_unfiltered;
+    ring_buffer_push(&test_context.ring_buffer, &sample);
+}
+
 void setUp(void)
 {
     // Handlers are pre-wired to the application modules: reset the shared configuration
     // state each test relies on.
-    config_get()->working_mode = MODE_AUTO_LOGGING;
+    config_init(config_get());
+
+    app_context_init(&test_context);
+    ring_buffer_init(&test_context.ring_buffer, test_storage, 8U);
+    command_handlers_init(&test_context);
 }
 void tearDown(void) {}
 
@@ -361,13 +390,14 @@ void test_dispatch_unknown_command(void)
 
 void test_dispatch_not_implemented(void)
 {
-    // CMD_CLEAR_MEMORY is a known command with no entry in the static handler table (yet)
+    // CMD_SET_RTC_TIME is wired but its subsystem (RTC) has not landed: the handler
+    // validates the args then answers NOT_IMPLEMENTED.
     command_message_t msg{};
-    TEST_ASSERT_TRUE(parse_copy("CMD|CLEAR_MEMORY|2|", &msg));
+    TEST_ASSERT_TRUE(parse_copy("CMD|SET_TIME|2|1767225600", &msg));
 
     char line[256] = {0};
-    TEST_ASSERT_EQUAL_UINT32(strlen("ERR|CLEAR_MEMORY|2|NOT_IMPLEMENTED\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
-    TEST_ASSERT_EQUAL_STRING("ERR|CLEAR_MEMORY|2|NOT_IMPLEMENTED\n", line);
+    TEST_ASSERT_EQUAL_UINT32(strlen("ERR|SET_TIME|2|NOT_IMPLEMENTED\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
+    TEST_ASSERT_EQUAL_STRING("ERR|SET_TIME|2|NOT_IMPLEMENTED\n", line);
 }
 
 void test_dispatch_set_mode(void)
@@ -421,6 +451,84 @@ void test_dispatch_next_without_session(void)
     char line[256] = {0};
     TEST_ASSERT_EQUAL_UINT32(strlen("ERR|NEXT|43|BAD_STATE\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
     TEST_ASSERT_EQUAL_STRING("ERR|NEXT|43|BAD_STATE\n", line);
+}
+
+void test_dispatch_get_temp_empty_buffer(void)
+{
+    command_message_t msg{};
+    TEST_ASSERT_TRUE(parse_copy("CMD|GET_TEMP|20|", &msg));
+
+    char line[256] = {0};
+    TEST_ASSERT_EQUAL_UINT32(strlen("ERR|GET_TEMP|20|NOT_FOUND\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
+    TEST_ASSERT_EQUAL_STRING("ERR|GET_TEMP|20|NOT_FOUND\n", line);
+}
+
+void test_dispatch_get_temp_with_sample(void)
+{
+    // `corrected` holds tenths of a degree: 235 -> 23.50 °C. Probe 2 is invalid -> NA.
+    push_test_sample(1U, 100U, 235U, 94U, 0U, TEMP_SAMPLE_INVALID_BIT);
+
+    command_message_t msg{};
+    TEST_ASSERT_TRUE(parse_copy("CMD|GET_TEMP|21|", &msg));
+
+    char line[256] = {0};
+    TEST_ASSERT_EQUAL_UINT32(strlen("OK|GET_TEMP|21|TEMP1=23.50,TEMP2=NA,TIMESTAMP=100\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
+    TEST_ASSERT_EQUAL_STRING("OK|GET_TEMP|21|TEMP1=23.50,TEMP2=NA,TIMESTAMP=100\n", line);
+}
+
+void test_dispatch_get_temp_uncal_with_sample(void)
+{
+    // `unfiltered` holds raw MAX6675 UQ10.2 quarter-degrees: 94 -> 23.50 °C, 93 -> 23.25 °C.
+    push_test_sample(1U, 100U, 0U, 94U, 0U, 93U);
+
+    command_message_t msg{};
+    TEST_ASSERT_TRUE(parse_copy("CMD|GET_TEMP_UNCAL|22|", &msg));
+
+    char line[256] = {0};
+    TEST_ASSERT_EQUAL_UINT32(strlen("OK|GET_TEMP_UNCAL|22|TUNCAL1=23.50,TUNCAL2=23.25,TIMESTAMP=100\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
+    TEST_ASSERT_EQUAL_STRING("OK|GET_TEMP_UNCAL|22|TUNCAL1=23.50,TUNCAL2=23.25,TIMESTAMP=100\n", line);
+}
+
+void test_dispatch_set_and_get_window_size(void)
+{
+    command_message_t msg{};
+    char line[256] = {0};
+
+    TEST_ASSERT_TRUE(parse_copy("CMD|SET_WINDOW_SIZE|23|3", &msg));
+    TEST_ASSERT_EQUAL_UINT32(strlen("OK|SET_WINDOW_SIZE|23|\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
+    TEST_ASSERT_EQUAL_STRING("OK|SET_WINDOW_SIZE|23|\n", line);
+    TEST_ASSERT_EQUAL_UINT8(3U, config_get()->smoothing_window_size);
+
+    TEST_ASSERT_TRUE(parse_copy("CMD|GET_WINDOW_SIZE|24|", &msg));
+    TEST_ASSERT_EQUAL_UINT32(strlen("OK|GET_WINDOW_SIZE|24|TEMP1=3,TEMP2=3\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
+    TEST_ASSERT_EQUAL_STRING("OK|GET_WINDOW_SIZE|24|TEMP1=3,TEMP2=3\n", line);
+
+    // Above SLIDING_WINDOW_BUFFER_SIZE (5): rejected, windows and config untouched.
+    TEST_ASSERT_TRUE(parse_copy("CMD|SET_WINDOW_SIZE|25|6", &msg));
+    TEST_ASSERT_EQUAL_UINT32(strlen("ERR|SET_WINDOW_SIZE|25|BAD_ARGS\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
+    TEST_ASSERT_EQUAL_STRING("ERR|SET_WINDOW_SIZE|25|BAD_ARGS\n", line);
+
+    TEST_ASSERT_TRUE(parse_copy("CMD|GET_WINDOW_SIZE|26|", &msg));
+    TEST_ASSERT_EQUAL_UINT32(strlen("OK|GET_WINDOW_SIZE|26|TEMP1=3,TEMP2=3\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
+    TEST_ASSERT_EQUAL_STRING("OK|GET_WINDOW_SIZE|26|TEMP1=3,TEMP2=3\n", line);
+    TEST_ASSERT_EQUAL_UINT8(3U, config_get()->smoothing_window_size);
+}
+
+void test_dispatch_clear_memory(void)
+{
+    push_test_sample(1U, 100U, 235U, 94U, 235U, 94U);
+
+    command_message_t msg{};
+    char line[256] = {0};
+
+    TEST_ASSERT_TRUE(parse_copy("CMD|CLEAR_MEMORY|27|", &msg));
+    TEST_ASSERT_EQUAL_UINT32(strlen("OK|CLEAR_MEMORY|27|\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
+    TEST_ASSERT_EQUAL_STRING("OK|CLEAR_MEMORY|27|\n", line);
+
+    // Buffer emptied: the temperature handlers now report NOT_FOUND.
+    TEST_ASSERT_TRUE(parse_copy("CMD|GET_TEMP|28|", &msg));
+    TEST_ASSERT_EQUAL_UINT32(strlen("ERR|GET_TEMP|28|NOT_FOUND\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
+    TEST_ASSERT_EQUAL_STRING("ERR|GET_TEMP|28|NOT_FOUND\n", line);
 }
 
 void test_dispatch_refuses_invalid_input(void)
@@ -482,6 +590,11 @@ int main(int argc, char* argv[])
     RUN_TEST(test_dispatch_set_mode_bad_args);
     RUN_TEST(test_dispatch_get_info);
     RUN_TEST(test_dispatch_next_without_session);
+    RUN_TEST(test_dispatch_get_temp_empty_buffer);
+    RUN_TEST(test_dispatch_get_temp_with_sample);
+    RUN_TEST(test_dispatch_get_temp_uncal_with_sample);
+    RUN_TEST(test_dispatch_set_and_get_window_size);
+    RUN_TEST(test_dispatch_clear_memory);
     RUN_TEST(test_dispatch_refuses_invalid_input);
 
     return UNITY_END();

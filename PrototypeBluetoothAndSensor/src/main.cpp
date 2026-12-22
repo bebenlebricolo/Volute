@@ -17,6 +17,7 @@
 
 #include "protocol/command_dispatcher.h"
 #include "protocol/command_parser.h"
+#include "handlers/command_handlers.h"
 
 #include "tools/debug_line_reader.h"
 
@@ -74,9 +75,7 @@ static const uint32_t RING_BUFFER_SIZE = 7200; // 30 minutes of samples at 4 Hz 
 // Ring buffer allocation: static storage in RAM, no dynamic allocation (no malloc/free).
 // The buffer is initialized at boot and never freed.
 static ring_buffer_sample_t ring_buffer_storage[RING_BUFFER_SIZE];
-static ring_buffer_t ring_buffer;
 static uint16_t ring_buffer_index = 0; // local sample index in the context of the ring buffer (wraps around at 65535)
-
 static app_context_t application_context;
 
 // Line reader handles
@@ -267,10 +266,12 @@ static bool init_bluetooth()
 // ---------------------------------------------------------------------------
 void setup()
 {
-    ring_buffer_init(&ring_buffer, ring_buffer_storage, RING_BUFFER_SIZE);
 
     // Init context (blank)
     app_context_init(&application_context);
+    ring_buffer_init(&application_context.ring_buffer, ring_buffer_storage, RING_BUFFER_SIZE);
+
+    command_handlers_init(&application_context);
 
     pinMode(PIN_BUTTON, INPUT); // external pull-up + RC debounce, no internal pull-up needed
     pinMode(POWER_ON_LED, OUTPUT);
@@ -556,7 +557,7 @@ static void read_temperature_sensors()
     ring_sample.index = ring_buffer_index;         // local sample index (wraps around at 65535)
     ring_sample.timestamp = (uint16_t)(now / 250); // store the timestamp in 1/4 second increments (4 Hz)
 
-    if(ring_buffer_push(&ring_buffer, &ring_sample) != RING_BUFFER_OK)
+    if(ring_buffer_push(&application_context.ring_buffer, &ring_sample) != RING_BUFFER_OK)
     {
         // log_both(String("ERROR,RING_BUFFER,") + String(now / 1000.0, 2));
     }

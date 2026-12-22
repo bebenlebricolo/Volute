@@ -57,7 +57,7 @@ bool command_handlers_init(app_context_t * const app_context);
  * "OK|SET_MODE|<SEQ>|SERVER"
  * ```
  *
- * @note MUST terminate any active paginated session (protocol doc): no session subsystem yet, nothing to kill so far.
+ * @note Terminates any active paginated session via session_clear() (protocol doc).
  *
  * @param[in]   request             : input request buffer (split in place and decoded)
  * @param[out]  payload             : output payload buffer, will be filled in the response if buffer size is big enough
@@ -173,8 +173,11 @@ command_error_t cmd_cancel_paginated_session(const command_message_t* request, c
  *
  * ### Response grammar
  * ```
- * "OK|GET_TEMP|<SEQ>|TEMP1=<a>,TEMP2=<b>,TIMESTAMP=<c>"  // TIMESTAMP here is optional and expressed in milliseconds since startup
+ * "OK|GET_TEMP|<SEQ>|TEMP1=<a>,TEMP2=<b>,TIMESTAMP=<c>"
  * ```
+ *
+ * Temperatures in Celsius with two decimals (e.g. `23.50`), `NA` when the probe is invalid.
+ * `TIMESTAMP` in 1/4 second units since startup.
  *
  * @note This is a single-shot command: if a paginated session is opened, this command will return an error.
  *
@@ -191,13 +194,16 @@ command_error_t cmd_get_temp(const command_message_t* request, char* payload, ui
  *
  * ### Request format
  * ```
- * "CMD|GET_TEMP_UNCALIBRATED|<SEQ>"
+ * "CMD|GET_TEMP_UNCAL|<SEQ>"
  * ```
  *
  * ### Response grammar
  * ```
- * "OK|GET_TEMP_UNCALIBRATED|<SEQ>|TUNCAL1=<a>,TUNCAL2=<b>,TIMESTAMP=<c>"  // TIMESTAMP here is optional and expressed in milliseconds since startup
+ * "OK|GET_TEMP_UNCAL|<SEQ>|TUNCAL1=<a>,TUNCAL2=<b>,TIMESTAMP=<c>"
  * ```
+ *
+ * Temperatures in Celsius with two decimals (e.g. `23.50`), `NA` when the probe is invalid.
+ * `TIMESTAMP` in 1/4 second units since startup.
  *
  * @note This is a single-shot command: if a paginated session is opened, this command will return an error.
  *
@@ -216,12 +222,12 @@ command_error_t cmd_get_temp_uncalibrated(const command_message_t* request, char
  * ### Request format
  * ```
  * // Note: only ONE decimal place is supported, the smaller digits are plainly ignored
- * "CMD|SET_CURRENT_TEMPERATURE|<SEQ>|<temp_celsius>"  // e.g. "CMD|SET_CURRENT_TEMPERATURE|<SEQ>|23.5"
+ * "CMD|SET_TEMP_CAL|<SEQ>|<temp_celsius>"  // e.g. "CMD|SET_TEMP_CAL|<SEQ>|23.5"
  * ```
  *
  * ### Response grammar
  * ```
- * "OK|SET_CURRENT_TEMPERATURE|<SEQ>"  // empty payload
+ * "OK|SET_TEMP_CAL|<SEQ>"  // empty payload
  * ```
  *
  * @note This is a single-shot command: if a paginated session is opened, this command will return an error.
@@ -239,7 +245,7 @@ command_error_t cmd_set_current_temperature(const command_message_t* request, ch
  *
  * ### Request format
  * ```
- * "CMD|SET_SENSOR_REFRESH_RATE|<SEQ>|4HZ" // applies 4HZ for both sensors
+ * "CMD|SET_SENSOR_RATE|<SEQ>|4HZ" // applies 4HZ for both sensors
  * ```
  *
  * ### Advanced requests
@@ -247,16 +253,16 @@ command_error_t cmd_set_current_temperature(const command_message_t* request, ch
  * after the ALL sensor version since they bring more complexity with different sampling
  * rates on the application layer:
  * ```
- * For the first sensor: "CMD|SET_SENSOR_REFRESH_RATE|<SEQ>|TEMP1=4HZ"
- * For the second sensor: "CMD|SET_SENSOR_REFRESH_RATE|<SEQ>|TEMP2=4HZ"
- * For both, different refresh rates: "CMD|SET_SENSOR_REFRESH_RATE|<SEQ>|TEMP1=4HZ,TEMP2=2HZ"
+ * For the first sensor: "CMD|SET_SENSOR_RATE|<SEQ>|TEMP1=4HZ"
+ * For the second sensor: "CMD|SET_SENSOR_RATE|<SEQ>|TEMP2=4HZ"
+ * For both, different refresh rates: "CMD|SET_SENSOR_RATE|<SEQ>|TEMP1=4HZ,TEMP2=2HZ"
  * ```
  *
  * Valid refresh rates are: `[4HZ, 2HZ, 1HZ, 5S, 10S, 20S, 30S, 60S]` ; borrowed from the `refresh_rates_t` enum.
  *
  * ### Response grammar
  * ```
- * "OK|SET_SENSOR_REFRESH_RATE|<SEQ>"  // empty payload
+ * "OK|SET_SENSOR_RATE|<SEQ>"  // empty payload
  * ```
  *
  * @note This is a single-shot command: if a paginated session is opened, this command will return an error.
@@ -274,15 +280,15 @@ command_error_t cmd_set_sensors_refresh_rate(const command_message_t* request, c
  *
  * ### Request format
  * ```
- * "CMD|GET_SENSOR_REFRESH_RATE|<SEQ>"
+ * "CMD|GET_SENSOR_RATE|<SEQ>"
  * ```
  *
  * Returned refresh rates are: [4HZ, 2HZ, 1HZ, 5S, 10S, 20S, 30S, 60S] ; borrowed from the refresh_rates_t enum.
  *
  * ### Response grammar
  * ```
- * "OK|GET_SENSOR_REFRESH_RATE|<SEQ>|RATE_TEMP1=<a>,RATE_TEMP2=<b>"  // a and b are the refresh rates for sensor 1 and 2 respectively
- * Example: "OK|GET_SENSOR_REFRESH_RATE|<SEQ>|RATE_TEMP1=4HZ,RATE_TEMP2=2HZ"
+ * "OK|GET_SENSOR_RATE|<SEQ>|RATE_TEMP1=<a>,RATE_TEMP2=<b>"  // a and b are the refresh rates for sensor 1 and 2 respectively
+ * Example: "OK|GET_SENSOR_RATE|<SEQ>|RATE_TEMP1=4HZ,RATE_TEMP2=2HZ"
  * ```
  *
  * @note This is a single-shot command: if a paginated session is opened, this command will return an error.
@@ -300,18 +306,21 @@ command_error_t cmd_get_sensors_refresh_rate(const command_message_t* request, c
  *
  * ### Request format
  * ```
- * "CMD|SET_SLIDING_WINDOW_SIZE|<SEQ>|5" // applies 5 samples for both sensors
+ * "CMD|SET_WINDOW_SIZE|<SEQ>|5" // applies 5 samples for both sensors
  * ```
+ *
+ * Valid range: 1 to SLIDING_WINDOW_BUFFER_SIZE samples (5 today). Both live windows are
+ * resized immediately and the config mirrors the applied value.
  *
  * ### Advanced requests
  * ```
- * Target a specific sensor : "CMD|SET_SLIDING_WINDOW_SIZE|<SEQ>|TEMPX=5"          // applies 5 samples for the temperature "X" sensor
- * Target multiple sensors  : "CMD|SET_SLIDING_WINDOW_SIZE|<SEQ>|TEMP1=5,TEMP2=10" // applies 5 samples for sensor 1 and 10 for sensor 2
+ * Target a specific sensor : "CMD|SET_WINDOW_SIZE|<SEQ>|TEMPX=5"          // applies 5 samples for the temperature "X" sensor
+ * Target multiple sensors  : "CMD|SET_WINDOW_SIZE|<SEQ>|TEMP1=5,TEMP2=10" // applies 5 samples for sensor 1 and 10 for sensor 2
  * ```
  *
  * ### Response grammar
  * ```
- * "OK|SET_SLIDING_WINDOW_SIZE|<SEQ>"  // empty payload
+ * "OK|SET_WINDOW_SIZE|<SEQ>"  // empty payload
  * ```
  *
  * @note This is a single-shot command: if a paginated session is opened, this command will return an error.
@@ -329,12 +338,12 @@ command_error_t cmd_set_sensors_sliding_window_size(const command_message_t* req
  *
  * ### Request format
  * ```
- * "CMD|GET_SLIDING_WINDOW_SIZE|<SEQ>"
+ * "CMD|GET_WINDOW_SIZE|<SEQ>"
  * ```
  *
  * ### Response grammar
  * ```
- * "OK|GET_SLIDING_WINDOW_SIZE|<SEQ>|TEMP1=<a>,TEMP2=<b>"
+ * "OK|GET_WINDOW_SIZE|<SEQ>|TEMP1=<a>,TEMP2=<b>"
  * ```
  *
  * @note This is a single-shot command: if a paginated session is opened, this command will return an error.
@@ -405,13 +414,13 @@ command_error_t cmd_get_smoothing(const command_message_t* request, char* payloa
  *
  * ### Request format
  * ```
- * "CMD|GET_LOGGING_RATE|<SEQ>"
+ * "CMD|GET_LOG_RATE|<SEQ>"
  * ```
  *
  * ### Response grammar
  * ```
- * "OK|GET_LOGGING_RATE|<SEQ>|RATE=<rate>"
- * Example: "OK|GET_LOGGING_RATE|<SEQ>|RATE=1HZ"
+ * "OK|GET_LOG_RATE|<SEQ>|RATE=<rate>"
+ * Example: "OK|GET_LOG_RATE|<SEQ>|RATE=1HZ"
  * ```
  *
  * @note This is a single-shot command: if a paginated session is opened, this command will return an error.
@@ -429,12 +438,12 @@ command_error_t cmd_get_logging_rate(const command_message_t* request, char* pay
  *
  * ### Request format
  * ```
- * "CMD|SET_LOGGING_RATE|<SEQ>|<rate>"  // rate token, e.g. "CMD|SET_LOGGING_RATE|<SEQ>|1HZ"
+ * "CMD|SET_LOG_RATE|<SEQ>|<rate>"  // rate token, e.g. "CMD|SET_LOG_RATE|<SEQ>|1HZ"
  * ```
  *
  * ### Response grammar
  * ```
- * "OK|SET_LOGGING_RATE|<SEQ>"  // empty payload
+ * "OK|SET_LOG_RATE|<SEQ>"  // empty payload
  * ```
  *
  * @note This is a single-shot command: if a paginated session is opened, this command will return an error.
@@ -454,18 +463,18 @@ command_error_t cmd_set_logging_rate(const command_message_t* request, char* pay
  *
  * ### Request format
  * ```
- * "CMD|GET_TEMPERATURES_SINGLE_SAMPLE|<SEQ>"                      // latest sample
- * "CMD|GET_TEMPERATURES_SINGLE_SAMPLE|<SEQ>|TS=<t>"               // closest sample to timestamp t (1/4 s units)
- * "CMD|GET_TEMPERATURES_SINGLE_SAMPLE|<SEQ>|IDX=<n>"              // closest sample to index n
- * "CMD|GET_TEMPERATURES_SINGLE_SAMPLE|<SEQ>|REF=OLDEST,N=<count>" // nth sample from the oldest in memory
- * "CMD|GET_TEMPERATURES_SINGLE_SAMPLE|<SEQ>|REF=NEWEST,N=<count>" // nth sample from the most recent
+ * "CMD|GET_TEMP_SAMPLE|<SEQ>"                      // latest sample
+ * "CMD|GET_TEMP_SAMPLE|<SEQ>|TS=<t>"               // closest sample to timestamp t (1/4 s units)
+ * "CMD|GET_TEMP_SAMPLE|<SEQ>|IDX=<n>"              // closest sample to index n
+ * "CMD|GET_TEMP_SAMPLE|<SEQ>|REF=OLDEST,N=<count>" // nth sample from the oldest in memory
+ * "CMD|GET_TEMP_SAMPLE|<SEQ>|REF=NEWEST,N=<count>" // nth sample from the most recent
  * ```
  * If the requested sample/timestamp is too far outside what the memory holds, CMD_ERR_NOT_FOUND is returned.
  *
  * ### Response grammar
  * One CSV sample row (index, timestamp, then corrected/unfiltered temperatures for both probes):
  * ```
- * "OK|GET_TEMPERATURES_SINGLE_SAMPLE|<SEQ>|<index>,<timestamp>,<p1_corrected>,<p1_unfiltered>,<p2_corrected>,<p2_unfiltered>"
+ * "OK|GET_TEMP_SAMPLE|<SEQ>|<index>,<timestamp>,<p1_corrected>,<p1_unfiltered>,<p2_corrected>,<p2_unfiltered>"
  * ```
  *
  * @note This is a single-shot command: if a paginated session is opened, this command will return an error.
@@ -484,15 +493,15 @@ command_error_t cmd_get_temperatures_single_sample(const command_message_t* requ
  *
  * ### Request format
  * ```
- * "CMD|GET_TEMPERATURES_RANGE|<SEQ>|<addressing args>"  // same addressing as CMD_GET_TEMPERATURES_SINGLE_SAMPLE: TS=<t> | IDX=<n> | REF=OLDEST|NEWEST,N=<count>
+ * "CMD|GET_TEMP_RANGE|<SEQ>|<addressing args>"  // same addressing as CMD_GET_TEMPERATURES_SINGLE_SAMPLE: TS=<t> | IDX=<n> | REF=OLDEST|NEWEST,N=<count>
  * ```
  *
  * ### Response grammar
  * Each page carries its own sample bounds so the client can detect gaps/duplicates on its own; records are ';'-separated:
  * ```
- * "OK|GET_TEMPERATURES_RANGE|<SEQ>|MORE,<page_from>,<page_to>,<remaining>;<row>;<row>;..."
- * "OK|GET_TEMPERATURES_RANGE|<SEQ>|LAST,<page_from>,<page_to>,0;<row>;..."  // last page, terminates the session
- * "ERR|GET_TEMPERATURES_RANGE|<SEQ>|RANGE_LOST"                             // page overwritten by the ring buffer, session dies
+ * "OK|GET_TEMP_RANGE|<SEQ>|MORE,<page_from>,<page_to>,<remaining>;<row>;<row>;..."
+ * "OK|GET_TEMP_RANGE|<SEQ>|LAST,<page_from>,<page_to>,0;<row>;..."  // last page, terminates the session
+ * "ERR|GET_TEMP_RANGE|<SEQ>|RANGE_LOST"                             // page overwritten by the ring buffer, session dies
  * ```
  *
  * @note This is the paginated command: while its session is open, single-shot commands return an error and a second range request returns CMD_ERR_BUSY.
@@ -511,12 +520,12 @@ command_error_t cmd_get_temperatures_range(const command_message_t* request, cha
  *
  * ### Request format
  * ```
- * "CMD|SET_RTC_TIME|<SEQ>|<unix_epoch_s>"  // e.g. "CMD|SET_RTC_TIME|<SEQ>|1767225600"
+ * "CMD|SET_TIME|<SEQ>|<unix_epoch_s>"  // e.g. "CMD|SET_TIME|<SEQ>|1767225600"
  * ```
  *
  * ### Response grammar
  * ```
- * "OK|SET_RTC_TIME|<SEQ>"  // empty payload
+ * "OK|SET_TIME|<SEQ>"  // empty payload
  * ```
  *
  * @note This is a single-shot command: if a paginated session is opened, this command will return an error.
@@ -542,7 +551,7 @@ command_error_t cmd_set_rtc_time(const command_message_t* request, char* payload
  * "OK|CLEAR_MEMORY|<SEQ>"  // empty payload
  * ```
  *
- * @note MUST terminate any active paginated session (like CMD_SET_MODE, protocol doc): no session subsystem yet, nothing to kill so far.
+ * @note Terminates any active paginated session via session_clear() (like CMD_SET_MODE, protocol doc).
  *
  * @param[in]   request             : input request buffer (split in place and decoded)
  * @param[out]  payload             : output payload buffer, will be filled in the response if buffer size is big enough

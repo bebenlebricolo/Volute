@@ -142,12 +142,12 @@ favors compact forms over their (more verbose) enum counterparts.
 | `GET_STATUS` | client → device | — | flat status, e.g. `MODE=AUTO,TEMP1_RATE=4HZ,TEMP2_RATE=4HZ,TEMP1_WINDOW=5,TEMP2_WINDOW=5,TEMP1_SMOOTH=1,TEMP2_SMOOTH=1` |
 | `IS_PAGINATED_SESSION` | client → device | — | `PAGINATED` \| `NORMAL` |
 | `CANCEL_PAGINATED_SESSION` | client → device | — | — |
-| `GET_TEMP` † | client → device | — | `TEMP1=<a>,TEMP2=<b>,TIMESTAMP=<c>` |
-| `GET_TEMP_UNCAL` † | client → device | — | `TUNCAL1=<a>,TUNCAL2=<b>,TIMESTAMP=<c>` |
+| `GET_TEMP` | client → device | — | `TEMP1=<a>,TEMP2=<b>,TIMESTAMP=<c>` |
+| `GET_TEMP_UNCAL` | client → device | — | `TUNCAL1=<a>,TUNCAL2=<b>,TIMESTAMP=<c>` |
 | `SET_TEMP_CAL` † | client → device | `<temp_celsius>` | — |
 | `SET_SENSOR_RATE` | client → device | rate token | — |
 | `GET_SENSOR_RATE` | client → device | — | `RATE_TEMP1=<rate>,RATE_TEMP2=<rate>` |
-| `SET_WINDOW_SIZE` | client → device | integer (1–255) | — |
+| `SET_WINDOW_SIZE` | client → device | integer (1–5) | — |
 | `GET_WINDOW_SIZE` | client → device | — | `TEMP1=<n>,TEMP2=<n>` |
 | `SET_SMOOTHING` | client → device | `0` \| `1` | — |
 | `GET_SMOOTHING` | client → device | — or `TEMP1` \| `TEMP2` | `TEMP1=<a>,TEMP2=<b>` (single-sensor form: `TEMPX=<a>`), with a/b = `0` \| `1` |
@@ -156,13 +156,13 @@ favors compact forms over their (more verbose) enum counterparts.
 | `GET_TEMP_SAMPLE` † | client → device | addressing args (see below) | one CSV sample row |
 | `GET_TEMP_RANGE` † | client → device | addressing args (see below) | first page, paginated |
 | `SET_TIME` † | client → device | unix epoch seconds | — |
-| `CLEAR_MEMORY` † | client → device | — | — |
+| `CLEAR_MEMORY` | client → device | — | — |
 
 Notes:
 * `GET_INFO` is the versioning hook: any client SHOULD start the session with it.
-* † Wire name defined in the firmware resolver but no handler wired yet: these commands answer
-  `ERR|<NAME>|<SEQ>|NOT_IMPLEMENTED` today. The args/payload columns show the target grammar
-  (handler doxygen in `src/handlers/command_handlers.h`).
+* † Handler wired but its subsystem has not landed: valid requests answer
+  `ERR|<NAME>|<SEQ>|NOT_IMPLEMENTED` today (malformed args are still rejected with `BAD_ARGS`).
+  The args/payload columns show the target grammar (handler doxygen in `src/handlers/command_handlers.h`).
 * Mode-dependent commands (`GET_LOG_RATE`, `SET_LOG_RATE` today) return
   `ERR|<NAME>|<SEQ>|BAD_STATE` when called in the wrong working mode.
 * `SET_MODE` MUST terminate any active paginated transfer session.
@@ -174,6 +174,10 @@ Notes:
   SET handlers but answer `NOT_IMPLEMENTED` until per-sensor configuration lands.
 * `TEMP1_*`/`TEMP2_*` fields mirror the same shared configuration values until per-sensor
   configuration lands.
+* Temperatures in command payloads are Celsius with two decimals (e.g. `23.50`); an invalid
+  probe reads `NA`. `TIMESTAMP` is in 1/4 second units since startup.
+* `SET_WINDOW_SIZE` accepts 1 to `SLIDING_WINDOW_BUFFER_SIZE` samples (5 today): both live
+  windows are resized immediately and the config mirrors the applied value.
 
 ## Sample addressing (MODE_SERVER)
 
@@ -259,8 +263,9 @@ Canonical `ERR` codes (common set — shared by every command):
 | `BUSY` | a previous bulk transfer is still being drained (transient, retry) |
 | `NOT_IMPLEMENTED` | command is known but has no handler yet (firmware work in progress) |
 
-`UNINITIALIZED`, `RANGE_LOST`, `SESSION_ALREADY_OPENED`, `NOT_FOUND` and `BUSY` are defined in
-the firmware resolver but no wired handler returns them yet (firmware WIP).
+`RANGE_LOST`, `SESSION_ALREADY_OPENED` and `BUSY` are defined in the firmware resolver but no
+wired handler returns them yet (firmware WIP). `UNINITIALIZED` (context not wired) and
+`NOT_FOUND` (empty ring buffer) are returned by the temperature handlers.
 
 Command-specific codes may be appended after this common set (the firmware marks the
 boundary with a sentinel in `command_error_t`); they are never inserted in between, so the

@@ -22,14 +22,13 @@ const command_handler_fn_t command_handler_table[CMD_UNKNOWN] = {
     [CMD_GET_SMOOTHING] = cmd_get_smoothing,
     [CMD_GET_LOGGING_RATE] = cmd_get_logging_rate,
     [CMD_SET_LOGGING_RATE] = cmd_set_logging_rate,
-    // Drafts exist in command_handlers.c but return CMD_ERR_NOT_IMPLEMENTED until their
-    // subsystem lands (pure-C ring buffer bridge, paginated session, RTC, calibration):
-    // wire them here when implemented.
-    // [CMD_GET_TEMP] = cmd_get_temp,
-    // [CMD_GET_TEMP_UNCALIBRATED] = cmd_get_temp_uncalibrated,
-    // [CMD_SET_CURRENT_TEMPERATURE] = cmd_set_current_temperature,
-    // [CMD_GET_TEMPERATURES_SINGLE_SAMPLE] = cmd_get_temperatures_single_sample,
-    // [CMD_GET_TEMPERATURES_RANGE] = cmd_get_temperatures_range,
-    // [CMD_SET_RTC_TIME] = cmd_set_rtc_time,
-    // [CMD_CLEAR_MEMORY] = cmd_clear_memory,
+    [CMD_GET_TEMP] = cmd_get_temp,
+    [CMD_GET_TEMP_UNCALIBRATED] = cmd_get_temp_uncalibrated,
+    // Wired but their subsystem has not landed yet: the handlers themselves answer
+    // CMD_ERR_NOT_IMPLEMENTED (calibration, sample addressing, paginated session, RTC).
+    [CMD_SET_CURRENT_TEMPERATURE] = cmd_set_current_temperature,
+    [CMD_GET_TEMPERATURES_SINGLE_SAMPLE] = cmd_get_temperatures_single_sample,
+    [CMD_GET_TEMPERATURES_RANGE] = cmd_get_temperatures_range,
+    [CMD_SET_RTC_TIME] = cmd_set_rtc_time,
+    [CMD_CLEAR_MEMORY] = cmd_clear_memory,
 };
