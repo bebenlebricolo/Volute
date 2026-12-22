@@ -11,6 +11,8 @@ const char* const command_handler_lookup[CMD_UNKNOWN] = {
     [CMD_GET_STATUS] = "GET_STATUS",
     [CMD_GET_TEMP] = "GET_TEMP",
     [CMD_GET_INFO] = "GET_INFO",
+    [CMD_IS_PAGINATED_SESSION] = "IS_PAGINATED_SESSION",
+    [CMD_CANCEL_PAGINATED_SESSION] = "CANCEL_PAGINATED_SESSION",
     [CMD_GET_TEMP_UNCALIBRATED] = "GET_TEMP_UNCAL",
     [CMD_SET_CURRENT_TEMPERATURE] = "SET_TEMP_CAL",
     [CMD_SET_SENSOR_REFRESH_RATE] = "SET_SENSOR_RATE",
@@ -18,6 +20,7 @@ const char* const command_handler_lookup[CMD_UNKNOWN] = {
     [CMD_SET_SLIDING_WINDOW_SIZE] = "SET_WINDOW_SIZE",
     [CMD_GET_SLIDING_WINDOW_SIZE] = "GET_WINDOW_SIZE",
     [CMD_SET_SMOOTHING] = "SET_SMOOTHING",
+    [CMD_GET_SMOOTHING] = "GET_SMOOTHING",
     [CMD_GET_LOGGING_RATE] = "GET_LOG_RATE",
     [CMD_SET_LOGGING_RATE] = "SET_LOG_RATE",
     [CMD_GET_TEMPERATURES_SINGLE_SAMPLE] = "GET_TEMP_SAMPLE",
@@ -46,17 +49,22 @@ const char* const message_type_lookup[MESSAGE_TYPE_UNKNOWN] = {
 const char* const command_error_lookup[CMD_ERR_UNKNOWN] = {
     [CMD_ERR_BAD_ARGS] = "BAD_ARGS",
     [CMD_ERR_BAD_STATE] = "BAD_STATE",
-    [CMD_ERR_RANGE_LOST] = "RANGE_LOST",
+    [CMD_ERR_UNINITIALIZED] = "UNINITIALIZED",
+
     [CMD_ERR_NOT_FOUND] = "NOT_FOUND",
-    [CMD_ERR_UNKNOWN_CMD] = "UNKNOWN_CMD",
     [CMD_ERR_BUSY] = "BUSY",
+    [CMD_ERR_UNKNOWN_CMD] = "UNKNOWN_CMD",
+
+    [CMD_ERR_RANGE_LOST] = "RANGE_LOST",
+    [CMD_ERR_PAGINATED_SESSION_OPEN] = "SESSION_ALREADY_OPENED",
+
     [CMD_ERR_NOT_IMPLEMENTED] = "NOT_IMPLEMENTED",
 };
 
 bool command_resolver_get_command_name(const command_t command, char const** name)
 {
-    // Reject commands
-    if(command >= CMD_UNKNOWN)
+    // Reject unknown commands and slots without a wire name
+    if((command >= CMD_UNKNOWN) || (command_handler_lookup[command] == NULL))
     {
         return false;
     }
@@ -72,7 +80,7 @@ command_t command_resolver_decode_command(const char* name)
     {
         const char* candidate = command_handler_lookup[i];
 
-        if(strcmp(candidate, name) == 0)
+        if((candidate != NULL) && (strcmp(candidate, name) == 0))
         {
             return (command_t)i;
         }

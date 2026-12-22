@@ -139,31 +139,46 @@ favors compact forms over their (more verbose) enum counterparts.
 |---|---|---|---|
 | `GET_INFO` | client → device | — | `PROT=<n>,FW=<version>,HW=<name>` |
 | `SET_MODE` | client → device | `auto` \| `server` | the new mode token |
-| `GET_STATUS` | client → device | — | flat status, e.g. `MODE=AUTO,TEMP1_RATE=4HZ,TEMP2_RATE=4HZ,TEMP1_WINDOW=5,TEMP2_WINDOW=5,TEMP1_SMOOTH=1,TEMP2_SMOOTH=0` |
-| `GET_TEMP` | client → device | — | `p1=<°C>,p2=<°C>` |
-| `GET_TEMP_UNCAL` | client → device | — | `p1=<°C>,p2=<°C>` |
-| `SET_TEMP_CAL` | client → device | `probe,temp` | applied values |
-| `SET_SENSOR_RATE` | client → device | rate token | applied value |
-| `GET_SENSOR_RATE` | client → device | — | rate token |
-| `SET_WINDOW_SIZE` | client → device | integer | applied value |
-| `GET_WINDOW_SIZE` | client → device | — | integer |
-| `SET_SMOOTHING` | client → device | `on` \| `off` | applied value |
-| `GET_LOG_RATE` | client → device | — | rate token (auto-logging mode) |
-| `SET_LOG_RATE` | client → device | rate token | applied value (auto-logging mode) |
-| `GET_TEMP_SAMPLE` | client → device | addressing args (see below) | one CSV sample row |
-| `GET_TEMP_RANGE` | client → device | addressing args (see below) | first page, paginated |
-| `SET_TIME` | client → device | unix epoch seconds | applied value |
-| `CLEAR_MEMORY` | client → device | — | — |
+| `GET_STATUS` | client → device | — | flat status, e.g. `MODE=AUTO,TEMP1_RATE=4HZ,TEMP2_RATE=4HZ,TEMP1_WINDOW=5,TEMP2_WINDOW=5,TEMP1_SMOOTH=1,TEMP2_SMOOTH=1` |
+| `IS_PAGINATED_SESSION` | client → device | — | `PAGINATED` \| `NORMAL` |
+| `CANCEL_PAGINATED_SESSION` | client → device | — | — |
+| `GET_TEMP` † | client → device | — | `TEMP1=<a>,TEMP2=<b>,TIMESTAMP=<c>` |
+| `GET_TEMP_UNCAL` † | client → device | — | `TUNCAL1=<a>,TUNCAL2=<b>,TIMESTAMP=<c>` |
+| `SET_TEMP_CAL` † | client → device | `<temp_celsius>` | — |
+| `SET_SENSOR_RATE` | client → device | rate token | — |
+| `GET_SENSOR_RATE` | client → device | — | `RATE_TEMP1=<rate>,RATE_TEMP2=<rate>` |
+| `SET_WINDOW_SIZE` | client → device | integer (1–255) | — |
+| `GET_WINDOW_SIZE` | client → device | — | `TEMP1=<n>,TEMP2=<n>` |
+| `SET_SMOOTHING` | client → device | `0` \| `1` | — |
+| `GET_SMOOTHING` | client → device | — or `TEMP1` \| `TEMP2` | `TEMP1=<a>,TEMP2=<b>` (single-sensor form: `TEMPX=<a>`), with a/b = `0` \| `1` |
+| `GET_LOG_RATE` | client → device | — | `RATE=<rate>` (auto-logging mode) |
+| `SET_LOG_RATE` | client → device | rate token | — (auto-logging mode) |
+| `GET_TEMP_SAMPLE` † | client → device | addressing args (see below) | one CSV sample row |
+| `GET_TEMP_RANGE` † | client → device | addressing args (see below) | first page, paginated |
+| `SET_TIME` † | client → device | unix epoch seconds | — |
+| `CLEAR_MEMORY` † | client → device | — | — |
 
 Notes:
 * `GET_INFO` is the versioning hook: any client SHOULD start the session with it.
-* Mode-dependent commands (`GET_LOG_RATE`, `GET_TEMP_SAMPLE`, `GET_TEMP_RANGE`, ...) return
+* † Wire name defined in the firmware resolver but no handler wired yet: these commands answer
+  `ERR|<NAME>|<SEQ>|NOT_IMPLEMENTED` today. The args/payload columns show the target grammar
+  (handler doxygen in `src/handlers/command_handlers.h`).
+* Mode-dependent commands (`GET_LOG_RATE`, `SET_LOG_RATE` today) return
   `ERR|<NAME>|<SEQ>|BAD_STATE` when called in the wrong working mode.
 * `SET_MODE` MUST terminate any active paginated transfer session.
 * SET/CANCEL commands answer `OK|<NAME>|<SEQ>` with an empty payload; the payload carries a
   value only when the device echoes an applied/normalized value (e.g. `OK|SET_MODE|<SEQ>|AUTO`).
+* Valid rate tokens (sensor refresh and logging rates): `60S`, `30S`, `20S`, `10S`, `5S`, `1HZ`,
+  `2HZ`, `4HZ` — `STOPPED` is rejected.
+* Per-sensor assignment forms (arguments containing `=`, e.g. `TEMP1=4HZ`) are recognized by the
+  SET handlers but answer `NOT_IMPLEMENTED` until per-sensor configuration lands.
+* `TEMP1_*`/`TEMP2_*` fields mirror the same shared configuration values until per-sensor
+  configuration lands.
 
 ## Sample addressing (MODE_SERVER)
+
+> **Target design — not implemented yet:** `GET_TEMP_SAMPLE` and `GET_TEMP_RANGE` answer
+> `NOT_IMPLEMENTED` today (no handler wired). The addressing styles below are the intended grammar.
 
 Three addressing styles for `GET_TEMP_SAMPLE` / `GET_TEMP_RANGE` (exact tokens TBD):
 * by timestamp: `ts=<1/4 s unit>`,
@@ -183,6 +198,10 @@ One ring buffer sample as a CSV record (fields separated by `,`, records by `;`)
 * temperatures in °C, two decimals.
 
 # Paginated transfer (GET_TEMP_RANGE)
+
+> **Target design — not implemented yet:** no handler is wired for `GET_TEMP_RANGE` (it answers
+> `NOT_IMPLEMENTED`), so no paginated session can be opened today. The flow below is the intended
+> protocol, kept as the design reference.
 
 Bulk retrieval is a pull-based, snapshotted, paginated session:
 
@@ -205,8 +224,9 @@ Bulk retrieval is a pull-based, snapshotted, paginated session:
    corrupted data.
 
 Session lifecycle: the session lives in the connection. It dies on `LAST`, on `RANGE_LOST`,
-on `SET_MODE`, and on disconnection. There is no timeout-based revival: a client that
-reconnects starts a new query.
+on `SET_MODE`, on `CLEAR_MEMORY`, and on disconnection. There is no timeout-based revival: a client that
+reconnects starts a new query. While a session is open, `IS_PAGINATED_SESSION` reports its state
+(`PAGINATED`/`NORMAL`) and `CANCEL_PAGINATED_SESSION` terminates it: both remain usable during a session.
 
 # Events
 
@@ -219,7 +239,9 @@ EVT|BUTTON|<t>,<pressed|released>
 EVT|PROBE|<probe>,<connected|lost>
 ```
 
-(Exact event payloads are aligned with the existing log lines during implementation.)
+(Not emitted by the firmware yet: the event encoder exists and is unit-tested, but no code path
+sends `EVT` frames today. Exact event payloads will be aligned with the existing log lines during
+implementation.)
 
 # Error codes
 
@@ -229,11 +251,16 @@ Canonical `ERR` codes (common set — shared by every command):
 |---|---|
 | `BAD_ARGS` | malformed or out-of-range arguments |
 | `BAD_STATE` | command not available in the current working mode |
+| `UNINITIALIZED` | command handlers invoked before an application context was wired via `command_handlers_init()` |
 | `RANGE_LOST` | paginated session data overwritten by the ring buffer |
+| `SESSION_ALREADY_OPENED` | a paginated exchange is already ongoing: cancel it or drain it with `NEXT` |
 | `NOT_FOUND` | requested sample/timestamp outside of what the memory holds |
 | `UNKNOWN_CMD` | wire name not in the command table |
 | `BUSY` | a previous bulk transfer is still being drained (transient, retry) |
 | `NOT_IMPLEMENTED` | command is known but has no handler yet (firmware work in progress) |
+
+`UNINITIALIZED`, `RANGE_LOST`, `SESSION_ALREADY_OPENED`, `NOT_FOUND` and `BUSY` are defined in
+the firmware resolver but no wired handler returns them yet (firmware WIP).
 
 Command-specific codes may be appended after this common set (the firmware marks the
 boundary with a sentinel in `command_error_t`); they are never inserted in between, so the

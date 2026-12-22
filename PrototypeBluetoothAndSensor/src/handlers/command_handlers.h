@@ -252,7 +252,7 @@ command_error_t cmd_set_current_temperature(const command_message_t* request, ch
  * For both, different refresh rates: "CMD|SET_SENSOR_REFRESH_RATE|<SEQ>|TEMP1=4HZ,TEMP2=2HZ"
  * ```
  *
- * Valid refresh rates are: `[4HZ, 2HZ, 1HZ, 5S, 10S, 20S, 30S, 50S]` ; borrowed from the `refresh_rates_t` enum.
+ * Valid refresh rates are: `[4HZ, 2HZ, 1HZ, 5S, 10S, 20S, 30S, 60S]` ; borrowed from the `refresh_rates_t` enum.
  *
  * ### Response grammar
  * ```
@@ -277,7 +277,7 @@ command_error_t cmd_set_sensors_refresh_rate(const command_message_t* request, c
  * "CMD|GET_SENSOR_REFRESH_RATE|<SEQ>"
  * ```
  *
- * Returned refresh rates are: [4HZ, 2HZ, 1HZ, 5S, 10S, 20S, 30S, 50S] ; borrowed from the refresh_rates_t enum.
+ * Returned refresh rates are: [4HZ, 2HZ, 1HZ, 5S, 10S, 20S, 30S, 60S] ; borrowed from the refresh_rates_t enum.
  *
  * ### Response grammar
  * ```

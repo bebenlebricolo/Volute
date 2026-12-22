@@ -43,7 +43,7 @@ bool sliding_window_set_max_size(sliding_window_t* const window, uint8_t new_siz
         return false; // 0 would break smooth() (modulo by zero); above max is not allowed
     }
 
-    if(new_size == window->index)
+    if(new_size == window->size)
     {
         return true; // Nothing to do
     }

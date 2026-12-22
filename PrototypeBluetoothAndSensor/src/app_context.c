@@ -4,7 +4,7 @@
 void app_context_init(app_context_t * const context)
 {
     config_init(&context->config);
-    memset(context->ring_buffer.buffer, 0U, context->ring_buffer.size);
+    ring_buffer_init(&context->ring_buffer, NULL, 0U);
     sliding_window_init(&context->s1);
     sliding_window_init(&context->s2);
 }

@@ -285,7 +285,15 @@ command_error_t cmd_set_sensors_sliding_window_size(const command_message_t* req
     // The config stores the window size; the live SlidingWindow instances (C++ module) are
     // meant to be resized from this value by the main loop. TODO: apply immediately through
     // a pure-C bridge over the sliding window module.
-    config_get()->smoothing_window_size = (uint8_t)size;
+    uint8_t new_size = (uint8_t) size;
+    config_get()->smoothing_window_size = new_size;
+    bool success = sliding_window_set_max_size(&app_context->s1, new_size);
+    success &= sliding_window_set_max_size(&app_context->s2, new_size);
+
+    if(false == success)
+    {
+        return CMD_ERR_BAD_ARGS;
+    }
     return write_empty_payload(payload_length);
 }
 
@@ -296,8 +304,11 @@ command_error_t cmd_get_sensors_sliding_window_size(const command_message_t* req
 {
     (void)request;
 
-    const unsigned window = config_get()->smoothing_window_size;
-    const int written = snprintf(payload, payload_capacity, "TEMP1=%u,TEMP2=%u", window, window);
+    // Read directly from sliding windows handlers
+    uint8_t s1_size = app_context->s1.size;
+    uint8_t s2_size = app_context->s1.size;
+
+    const int written = snprintf(payload, payload_capacity, "TEMP1=%u,TEMP2=%u", s1_size, s2_size);
     if((written < 0) || ((uint32_t)written >= payload_capacity))
     {
         // Cannot happen: payloads are short, way below the dispatcher scratch size. Defensive only.
@@ -473,13 +484,51 @@ command_error_t cmd_get_temp(const command_message_t* request, char* payload, ui
 
 command_error_t cmd_get_temp_uncalibrated(const command_message_t* request, char* payload, uint16_t payload_capacity, uint16_t* payload_length)
 {
-    (void)request;
-    (void)payload;
-    (void)payload_capacity;
+    CHECK_CONTEXT();
 
-    // TODO: same as cmd_get_temp, but with the raw (unfiltered) probe values.
-    *payload_length = 0;
-    return CMD_ERR_NOT_IMPLEMENTED;
+    (void)request;
+
+    ring_buffer_sample_t * sample;
+    ring_buffer_status_t status;
+    status = ring_buffer_get_current(&(app_context->ring_buffer), &sample);
+    if(RING_BUFFER_OK != status)
+    {
+        return CMD_ERR_UNKNOWN;
+    }
+
+    bool temp1_ok = temperature_sample_is_valid(&(sample->probe_1));
+    bool temp2_ok = temperature_sample_is_valid(&(sample->probe_2));
+
+    const char* format = "TUNCAL1=%s,TUNCAL2=%s,TIMESTAMP=%u";
+
+    char temp1_uncal_str[TEMP_BUFF_LENGTH] = {0};
+    char temp2_uncal_str[TEMP_BUFF_LENGTH] = {0};
+
+    if(temp1_ok)
+    {
+        snprintf(temp1_uncal_str, TEMP_BUFF_LENGTH, "%u", sample->probe_1.unfiltered);
+    }
+    else
+    {
+        snprintf(temp1_uncal_str, TEMP_BUFF_LENGTH, "NA");
+    }
+
+    if(temp2_ok)
+    {
+        snprintf(temp2_uncal_str, TEMP_BUFF_LENGTH, "%u", sample->probe_2.unfiltered);
+    }
+    else
+    {
+        snprintf(temp2_uncal_str, TEMP_BUFF_LENGTH, "NA");
+    }
+
+    const int written = snprintf(payload, payload_capacity,  format, temp1_uncal_str, temp2_uncal_str, sample->timestamp );
+    if( written < 0 || (uint16_t) written > payload_capacity)
+    {
+        return CMD_ERR_BAD_ARGS;
+    }
+    *payload_length = (uint16_t) written;
+    return CMD_ERR_OK;
 }
 
 command_error_t cmd_set_current_temperature(const command_message_t* request, char* payload, uint16_t payload_capacity, uint16_t* payload_length)
@@ -553,10 +602,14 @@ command_error_t cmd_clear_memory(const command_message_t* request, char* payload
     (void)payload;
     (void)payload_capacity;
 
-    // TODO: clear the ring buffer through a pure-C bridge; must also terminate any active
-    // paginated session via session_clear() (like CMD_SET_MODE, protocol doc).
-    *payload_length = 0;
-    return CMD_ERR_NOT_IMPLEMENTED;
+    ring_buffer_status_t status = ring_buffer_clear(&app_context->ring_buffer, true);
+    if(RING_BUFFER_OK != status)
+    {
+        // Encode the error here ?
+        return CMD_ERR_BAD_ARGS;
+    }
+
+    return write_empty_payload(payload_length);
 }
 
 // ############################################################################################################
