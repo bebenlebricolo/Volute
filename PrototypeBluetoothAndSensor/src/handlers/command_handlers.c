@@ -104,7 +104,7 @@ command_error_t cmd_set_mode(const command_message_t* request, char* payload, ui
     (void)payload_capacity;
 
     // Pre-wired dependency: the config module owns the single firmware instance.
-    config_t* config = config_get();
+    config_t* config = &(app_context->config);
 
     // Args grammar: auto | server (see the protocol doc)
     const char* applied_token = NULL;
@@ -148,7 +148,7 @@ command_error_t cmd_get_status(const command_message_t* request, char* payload, 
     (void)request;
 
     // Pre-wired dependency: the config module owns the single firmware instance.
-    const config_t* config = config_get();
+    const config_t* config = &(app_context->config);
 
     const char* mode_token = NULL;
     (void)working_mode_to_string(config->working_mode, &mode_token);
@@ -241,7 +241,7 @@ command_error_t cmd_set_sensors_refresh_rate(const command_message_t* request, c
         return CMD_ERR_BAD_ARGS;
     }
 
-    config_get()->sensor_refresh_rate = rate;
+    app_context->config.sensor_refresh_rate = rate;
     return write_empty_payload(payload_length);
 }
 
@@ -249,7 +249,7 @@ command_error_t cmd_get_sensors_refresh_rate(const command_message_t* request, c
 {
     (void)request;
 
-    const config_t* config = config_get();
+    const config_t* config = &(app_context->config);
     const char* rate = NULL;
     if(false == refresh_rate_to_string(config->sensor_refresh_rate, &rate))
     {
@@ -310,7 +310,7 @@ command_error_t cmd_set_sensors_sliding_window_size(const command_message_t* req
     }
 
     // Update the config last, when we managed to set the new size.
-    config_get()->smoothing_window_size = new_size;
+    app_context->config.smoothing_window_size = new_size;
     return write_empty_payload(payload_length);
 }
 
@@ -363,26 +363,37 @@ bool extract_numerical_parameter(const command_message_t* request,
                                  uint8_t max_decoded_chars,
                                  uint8_t* const decoded_count)
 {
+    // clang-format off
     // Optional defensive check, should not happen under real world usage.
-    if(NULL == request || NULL == marker || NULL == parameter || 0 == param_buf_length || 0 == max_decoded_chars)
+    if(NULL == request || NULL == marker || NULL == parameter
+    || 0 == param_buf_length || 0 == max_decoded_chars || decoded_count == NULL)
+    {
+        return false;
+    }
+    // clang-format on
+
+    char* marker_pos = strnstr(request->arguments, marker, request->args_length);
+    if(NULL == marker_pos)
     {
         return false;
     }
 
-    char* marker_pos = strchr(request->arguments, marker);
     uint8_t marker_length = (uint8_t)strnlen(marker, MAX_PARSED_MARKER_LENGTH);
 
     // TEMP1 parameter found
-    char* current = marker_pos + marker_length;
+    char const* current = marker_pos + marker_length;
     uint8_t index = 0;
     *decoded_count = 0;
 
     // Parse incoming digits, up to the maximum allowed
-    while(isdigit(*current) && index < (param_buf_length - 1))
+    while(isdigit((unsigned char)*current) && index < (param_buf_length - 1))
     {
         parameter[index] = *current;
         (*decoded_count)++;
         index++;
+
+        // Pointer on the input request argument string buffer (read-only)
+        current++;
     }
 
     // Terminate the copied string
@@ -399,7 +410,8 @@ bool extract_numerical_parameter(const command_message_t* request,
 
 /**
  * @brief Used when sanitizing input requests parameters.
- * This function allows to check than an extracted parameter string only contains valid character sets (case insensitive check, uses the UPPERCASE form)
+ * This function allows to check than an extracted parameter string only contains valid character sets (case insensitive check, uses the UPPERCASE
+ * form)
  *
  * @param[in] parameter         : input parameter string to be checked (subject)
  * @param[in] param_str_length  : input parameter string length
@@ -410,14 +422,14 @@ bool extract_numerical_parameter(const command_message_t* request,
 bool is_param_character_ok(const char* parameter, uint8_t param_str_length, const char* reference_chars, uint8_t ref_char_length)
 {
     // Iterate over each one the parameter string character and validates against the reference character set
-    for(uint8_t i = 0; i < param_str_length ; i++)
+    for(uint8_t i = 0; i < param_str_length; i++)
     {
         bool match_one = false;
 
-        for(uint8_t j = 0; j < ref_char_length ; j++)
+        for(uint8_t j = 0; j < ref_char_length; j++)
         {
             // Case insensitive check: compare all uppercase values.
-            if(toupper(parameter[i]) == toupper(reference_chars[j]))
+            if(toupper((unsigned char)parameter[i]) == toupper((unsigned char)reference_chars[j]))
             {
                 match_one = true;
                 break;
@@ -436,26 +448,35 @@ bool is_param_character_ok(const char* parameter, uint8_t param_str_length, cons
 
 command_error_t cmd_set_smoothing(const command_message_t* request, char* payload, uint16_t payload_capacity, uint16_t* payload_length)
 {
+    CHECK_CONTEXT();
+
     (void)payload;
     (void)payload_capacity;
 
-    const char* allowed_characters = "01";
+    const char allowed_characters[] = "01";
     const uint8_t ref_values_count = sizeof(allowed_characters) / sizeof(allowed_characters[0]);
 
     // Multi-sensor assignment form (TEMP1=<a>, TEMP2=<b>): recognized by the grammar but needs
     // per-sensor config, which does not exist yet.
     if((request->args_length != 0U) && (strchr(request->arguments, '=') != NULL))
     {
-        bool smoothing_enabled = false;
+        bool smoothing_enabled = true;
 
-        char temp1_marker = "TEMP1=";
-        char* temp1 = strchr(request->arguments, temp1_marker);
+        char temp1_marker[] = "TEMP1=";
+        char* temp1 = strnstr(request->arguments, temp1_marker, request->args_length);
         char temp1_param[TEMP_BUFF_LENGTH] = {0};
         uint8_t decoded_count_1 = 0;
         if(temp1 != NULL)
         {
-            if(false == extract_numerical_parameter(request, temp1_marker, temp1_param, TEMP_BUFF_LENGTH, MAX_PARSED_DIGIT_UINT, &decoded_count_1)
-            || decoded_count_1 > 1U)
+            // clang-format off
+            bool decoding_success = extract_numerical_parameter(request,
+                                                                temp1_marker,
+                                                                temp1_param,
+                                                                TEMP_BUFF_LENGTH,
+                                                                MAX_PARSED_DIGIT_UINT,
+                                                                &decoded_count_1);
+            // clang-format on
+            if(false == decoding_success || decoded_count_1 > 1U)
             {
                 return CMD_ERR_BAD_ARGS;
             }
@@ -463,29 +484,51 @@ command_error_t cmd_set_smoothing(const command_message_t* request, char* payloa
             // Sanitize input characters (only 0 and 1 here, binary flag)
             if(is_param_character_ok(temp1_param, decoded_count_1, allowed_characters, ref_values_count))
             {
-                smoothing_enabled = temp1_param[0] == "1";
+                smoothing_enabled &= temp1_param[0] == '1';
+            }
+            else
+            {
+                // Reject wrong input
+                return CMD_ERR_BAD_ARGS;
             }
         }
 
-        char temp2_marker = "TEMP2=";
-        char* temp2 = strchr(request->arguments, temp2_marker);
+        char temp2_marker[] = "TEMP2=";
+        char* temp2 = strnstr(request->arguments, temp2_marker, request->args_length);
         char temp2_param[TEMP_BUFF_LENGTH] = {0};
         uint8_t decoded_count_2 = 0;
         if(temp2 != NULL)
         {
-            if(false == extract_numerical_parameter(request, temp2_marker, temp2_param, TEMP_BUFF_LENGTH, MAX_PARSED_DIGIT_UINT, &decoded_count_2)
-            || decoded_count_2 > 1U)
+            // clang-format off
+            bool decoding_success = extract_numerical_parameter(request,
+                                                                temp2_marker,
+                                                                temp2_param,
+                                                                TEMP_BUFF_LENGTH,
+                                                                MAX_PARSED_DIGIT_UINT,
+                                                                &decoded_count_2);
+            // clang-format on
+            if(false == decoding_success || decoded_count_2 > 1U)
             {
                 return CMD_ERR_BAD_ARGS;
             }
 
             // Sanitize input characters (only 0 and 1 here, binary flag)
-            if(is_param_character_ok(temp1_param, decoded_count_1, allowed_characters, ref_values_count))
+            if(is_param_character_ok(temp2_param, decoded_count_2, allowed_characters, ref_values_count))
             {
-                smoothing_enabled &= temp1_param[0] == "1";
+                smoothing_enabled &= temp2_param[0] == '1';
+            }
+            else
+            {
+                // Reject wrong input
+                return CMD_ERR_BAD_ARGS;
             }
         }
 
+        // Happens when payload only contains a "=" with nothing inside.
+        if(NULL == temp1 && NULL == temp2)
+        {
+            return CMD_ERR_BAD_ARGS;
+        }
         // For now, both single sensor assignment are merged into one.
         // When we have individual smoothing capability, we may selectively assign the values.
 
@@ -496,11 +539,11 @@ command_error_t cmd_set_smoothing(const command_message_t* request, char* payloa
     // Both-sensors form only: "0" | "1".
     if(0 == strcasecmp(request->arguments, "0"))
     {
-        config_get()->smoothing_enabled = false;
+        app_context->config.smoothing_enabled = false;
     }
     else if(0 == strcasecmp(request->arguments, "1"))
     {
-        config_get()->smoothing_enabled = true;
+        app_context->config.smoothing_enabled = true;
     }
     else
     {
@@ -512,7 +555,7 @@ command_error_t cmd_set_smoothing(const command_message_t* request, char* payloa
 
 command_error_t cmd_get_smoothing(const command_message_t* request, char* payload, uint16_t payload_capacity, uint16_t* payload_length)
 {
-    const unsigned smooth = config_get()->smoothing_enabled ? 1U : 0U;
+    const unsigned smooth = app_context->config.smoothing_enabled ? 1U : 0U;
 
     const char* format = NULL;
     if(request->args_length == 0U)
@@ -547,7 +590,7 @@ command_error_t cmd_get_logging_rate(const command_message_t* request, char* pay
 {
     (void)request;
 
-    const config_t* config = config_get();
+    const config_t* config = &(app_context->config);
     if(config->working_mode != MODE_AUTO_LOGGING)
     {
         return CMD_ERR_BAD_STATE;
@@ -570,7 +613,7 @@ command_error_t cmd_set_logging_rate(const command_message_t* request, char* pay
     (void)payload;
     (void)payload_capacity;
 
-    if(config_get()->working_mode != MODE_AUTO_LOGGING)
+    if(app_context->config.working_mode != MODE_AUTO_LOGGING)
     {
         return CMD_ERR_BAD_STATE;
     }
@@ -583,7 +626,7 @@ command_error_t cmd_set_logging_rate(const command_message_t* request, char* pay
         return CMD_ERR_BAD_ARGS;
     }
 
-    config_get()->auto_logging_rate = rate;
+    app_context->config.auto_logging_rate = rate;
     return write_empty_payload(payload_length);
 }
 

@@ -84,7 +84,7 @@ static line_reader_handle_t bluetooth_reader;
 static line_reader_handle_t usb_reader;
 
 // Firmware configuration (smoothing window size, sensor refresh rate, logging rate,
-// working mode) lives in the config module: use config_get() to access it.
+// working mode) lives in the config module: use application_context.config to access it.
 
 // Hardware SPI driver for the two temperature probes using MAX6675 chip (MbedSPI ctor takes Arduino pin numbers).
 arduino::MbedSPI spi_bus(PIN_MAX_MISO, PIN_MAX_MOSI, PIN_MAX_SCK);
@@ -352,7 +352,7 @@ bool read_temperature_sample_from_sensor(uint16_t sensor_payload, temperature_sa
         uint16_t tenth_degree_data = (uint32_t)((raw_data * 25U) / 10U);
 
         // Smoothing enabled ?
-        if(config_get()->smoothing_enabled)
+        if(application_context.config.smoothing_enabled)
         {
             sample.corrected = sliding_window_smooth(&window, tenth_degree_data);
         }
@@ -585,7 +585,7 @@ static void log_temperatures()
 {
     static uint32_t lastLog = 0;
 
-    const config_t* config = config_get();
+    const config_t* config = &application_context.config;
     if(config->working_mode != MODE_AUTO_LOGGING)
     {
         return; // server mode: log nothing, wait for client requests
@@ -663,7 +663,7 @@ static void read_temperature_sensors()
     static uint16_t temp_sensor_2_payload = 0;
 
     uint32_t now = millis();
-    const uint32_t period_ms = refresh_rate_period_ms(config_get()->sensor_refresh_rate);
+    const uint32_t period_ms = refresh_rate_period_ms(application_context.config.sensor_refresh_rate);
     if((period_ms == 0U) || (now - lastRead < period_ms))
     {
         return;

@@ -290,7 +290,7 @@ App         config, ring_buffer, transfer session (never aware of the protocol)
   pure: parsed request in, encoded response line out, no transport dependency — testable
   on host without any Bluetooth hardware.
 * Command handlers are application-layer components: each of them is pre-wired to the
-  application modules it needs through typed accessors (e.g. `config_get()`, the ring
+  application modules it needs through typed accessors (e.g. `application_context.config`, the ring
   buffer API) instead of receiving dependencies through the dispatcher. They decode the
   argument tokens, return the response payload plus a status, and know neither the wire
   format nor the transport.

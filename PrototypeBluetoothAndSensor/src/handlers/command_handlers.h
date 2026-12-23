@@ -11,7 +11,7 @@ extern "C" {
 /**
  * @brief Application-layer command handlers.
  * Each handler is pre-wired to the application modules it needs (typed accessors such as
- * config_get(), ring buffer API, ...): the dispatcher routes requests to them and carries
+ * application context, config API, ring buffer API, ...): the dispatcher routes requests to them and carries
  * no dependency. They never touch the transport or the wire format.
  * Pure C, like the application modules they are pre-wired to (the config module today;
  * ring buffer / session / RTC through pure-C accessors once those land): the handler
@@ -43,7 +43,7 @@ bool command_handlers_init(app_context_t * const app_context);
 
 /**
  * @brief CMD_SET_MODE handler: switches the working mode (auto-logging or client/server).
- * Applies the mode through the config module accessor (config_get()).
+ * Applies the mode through the application context config.
  *
  * ### Request format
  * ```

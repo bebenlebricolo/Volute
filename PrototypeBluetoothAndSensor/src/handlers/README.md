@@ -7,7 +7,7 @@ declared or implemented — by the dispatcher (`command_dispatcher.c`, see
 [../protocol/README.md](../protocol/README.md) for the protocol layer and the pipeline).
 
 Handlers are application-layer components: each of them is pre-wired to the application
-modules it needs through typed accessors — `config_get()` (config module), the ring
+modules it needs through typed accessors — `application_context.config` (config module), the ring
 buffer API, later the transfer session — and never receives dependencies through the
 dispatcher. They decode the argument tokens themselves, write the response payload into
 the dispatcher scratch buffer, and return a `command_error_t` (`CMD_ERR_OK` = success).

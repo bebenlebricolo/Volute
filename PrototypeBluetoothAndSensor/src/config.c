@@ -1,5 +1,5 @@
 // Config module: owns the single firmware configuration instance.
-// Application-side code (command handlers, main loop) accesses it through config_get()
+// Application-side code (command handlers, main loop) accesses it through application context
 // (typed accessor), never through a shared global.
 
 #include <stddef.h>
@@ -60,28 +60,9 @@ static const char* const auto_logging_rates_lookup[] = {
 #define AUTO_LOGGING_RATES_LOOKUP_COUNT (sizeof(auto_logging_rates_lookup) / sizeof(auto_logging_rates_lookup[0]))
 
 // ############################################################################################################
-// ########################################## Static variables ################################################
-// ############################################################################################################
-
-
-// Single firmware configuration instance, initialized with the firmware defaults
-// (designated initializers: robust to field reordering).
-static config_t instance = {
-    .smoothing_window_size = CONFIG_DEFAULT_SMOOTHING_WINDOW_SIZE,
-    .smoothing_enabled = true,
-    .sensor_refresh_rate = REFRESH_RATE_4HZ,
-    .auto_logging_rate = LOGGING_RATE_1HZ,
-    .working_mode = MODE_AUTO_LOGGING,
-};
-
-// ############################################################################################################
 // ########################################## Public API implementation #######################################
 // ############################################################################################################
 
-config_t* config_get(void)
-{
-    return &instance;
-}
 
 // ######################################## Refresh rates enum #######################################
 
