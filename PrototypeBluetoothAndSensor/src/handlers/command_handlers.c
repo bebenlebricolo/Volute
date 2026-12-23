@@ -2,6 +2,7 @@
 // (see command_handlers.h). Pure C (the application modules such as the config module
 // are C too): the handler table in command_handler_table.c references them directly.
 
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -25,6 +26,8 @@
 #define VOLUTE_HARDWARE_NAME "PICO"
 
 #define TEMP_BUFF_LENGTH (16U)
+#define MAX_PARSED_DIGIT_UINT (3U)     // Maximum allowed digits to be parsed
+#define MAX_PARSED_MARKER_LENGTH (16U) // Maximum allowed marker length "TUNCAL1=" => 9 + 1 (\0)
 
 #define CHECK_CONTEXT()                                                                                                                              \
     if(app_context == NULL || app_context->ring_buffer.buffer == NULL)                                                                               \
@@ -338,16 +341,156 @@ command_error_t cmd_get_sensors_sliding_window_size(const command_message_t* req
 // Smoothing enable/disable
 // ---------------------------------------------------------------------------
 
+/**
+ * @brief small helper to decode numerical payload for incoming request in the form : "<marker><parameter>"
+ * E.g. "TEMP1=35" -> marker: "TEMP1=", parameter = "35\0"
+ * When the parameter to be decoded exceeds the expected decoding length, or when the parameter string buffer is full, this function fails (returns
+ * false). Upon failure, parameter string buffer still holds a partially decoded value and may be discarded.
+ *
+ * @param[in] request           : input request command message (with string buffers)
+ * @param[in] marker            : string marker that we should look for in the incoming request argument string (E.g. "TEMP1="). Note: marker should
+ * be a null terminated string to avoid Out of bounds reads.
+ * @param[out] parameter        : parameter output string buffer. Modified when parsing, should be discarded if return status is "false"
+ * @param[in] param_buf_length  : parameter string buffer total capacity
+ * @param[in] max_decoded_char  : restricts the amount of characters that can be decoded as "parameter". E.g. limit to 1 for binary parameters (such
+ * as "TEMP1=1" for smoothing ON/OFF)
+ * @param[out] decoded_count    : encodes the amount of characters actually decoded [O, max_decoded_char]
+ */
+bool extract_numerical_parameter(const command_message_t* request,
+                                 const char* marker,
+                                 char* parameter,
+                                 uint8_t param_buf_length,
+                                 uint8_t max_decoded_chars,
+                                 uint8_t* const decoded_count)
+{
+    // Optional defensive check, should not happen under real world usage.
+    if(NULL == request || NULL == marker || NULL == parameter || 0 == param_buf_length || 0 == max_decoded_chars)
+    {
+        return false;
+    }
+
+    char* marker_pos = strchr(request->arguments, marker);
+    uint8_t marker_length = (uint8_t)strnlen(marker, MAX_PARSED_MARKER_LENGTH);
+
+    // TEMP1 parameter found
+    char* current = marker_pos + marker_length;
+    uint8_t index = 0;
+    *decoded_count = 0;
+
+    // Parse incoming digits, up to the maximum allowed
+    while(isdigit(*current) && index < (param_buf_length - 1))
+    {
+        parameter[index] = *current;
+        (*decoded_count)++;
+        index++;
+    }
+
+    // Terminate the copied string
+    parameter[index] = '\0';
+
+    // Wrong parameters, reject the incoming request
+    if(index > max_decoded_chars)
+    {
+        return false;
+    }
+
+    return true;
+}
+
+/**
+ * @brief Used when sanitizing input requests parameters.
+ * This function allows to check than an extracted parameter string only contains valid character sets (case insensitive check, uses the UPPERCASE form)
+ *
+ * @param[in] parameter         : input parameter string to be checked (subject)
+ * @param[in] param_str_length  : input parameter string length
+ * @param[in] reference_chars   : reference character set
+ * @param[in] ref_char_length   : reference character set element count
+ * @returns true: all characters of the input parameter string are valid ; false: at least one character is invalid
+ */
+bool is_param_character_ok(const char* parameter, uint8_t param_str_length, const char* reference_chars, uint8_t ref_char_length)
+{
+    // Iterate over each one the parameter string character and validates against the reference character set
+    for(uint8_t i = 0; i < param_str_length ; i++)
+    {
+        bool match_one = false;
+
+        for(uint8_t j = 0; j < ref_char_length ; j++)
+        {
+            // Case insensitive check: compare all uppercase values.
+            if(toupper(parameter[i]) == toupper(reference_chars[j]))
+            {
+                match_one = true;
+                break;
+            }
+        }
+
+        // Break on the first character of the parameter string that matched none of the reference characters array
+        if(false == match_one)
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
 command_error_t cmd_set_smoothing(const command_message_t* request, char* payload, uint16_t payload_capacity, uint16_t* payload_length)
 {
     (void)payload;
     (void)payload_capacity;
 
+    const char* allowed_characters = "01";
+    const uint8_t ref_values_count = sizeof(allowed_characters) / sizeof(allowed_characters[0]);
+
     // Multi-sensor assignment form (TEMP1=<a>, TEMP2=<b>): recognized by the grammar but needs
     // per-sensor config, which does not exist yet.
     if((request->args_length != 0U) && (strchr(request->arguments, '=') != NULL))
     {
-        return CMD_ERR_NOT_IMPLEMENTED;
+        bool smoothing_enabled = false;
+
+        char temp1_marker = "TEMP1=";
+        char* temp1 = strchr(request->arguments, temp1_marker);
+        char temp1_param[TEMP_BUFF_LENGTH] = {0};
+        uint8_t decoded_count_1 = 0;
+        if(temp1 != NULL)
+        {
+            if(false == extract_numerical_parameter(request, temp1_marker, temp1_param, TEMP_BUFF_LENGTH, MAX_PARSED_DIGIT_UINT, &decoded_count_1)
+            || decoded_count_1 > 1U)
+            {
+                return CMD_ERR_BAD_ARGS;
+            }
+
+            // Sanitize input characters (only 0 and 1 here, binary flag)
+            if(is_param_character_ok(temp1_param, decoded_count_1, allowed_characters, ref_values_count))
+            {
+                smoothing_enabled = temp1_param[0] == "1";
+            }
+        }
+
+        char temp2_marker = "TEMP2=";
+        char* temp2 = strchr(request->arguments, temp2_marker);
+        char temp2_param[TEMP_BUFF_LENGTH] = {0};
+        uint8_t decoded_count_2 = 0;
+        if(temp2 != NULL)
+        {
+            if(false == extract_numerical_parameter(request, temp2_marker, temp2_param, TEMP_BUFF_LENGTH, MAX_PARSED_DIGIT_UINT, &decoded_count_2)
+            || decoded_count_2 > 1U)
+            {
+                return CMD_ERR_BAD_ARGS;
+            }
+
+            // Sanitize input characters (only 0 and 1 here, binary flag)
+            if(is_param_character_ok(temp1_param, decoded_count_1, allowed_characters, ref_values_count))
+            {
+                smoothing_enabled &= temp1_param[0] == "1";
+            }
+        }
+
+        // For now, both single sensor assignment are merged into one.
+        // When we have individual smoothing capability, we may selectively assign the values.
+
+        app_context->config.smoothing_enabled = smoothing_enabled;
+        return write_empty_payload(payload_length);
     }
 
     // Both-sensors form only: "0" | "1".
