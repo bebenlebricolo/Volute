@@ -18,7 +18,7 @@ command_parser  — line → command_message_t
 command_dispatcher  — static handler table, routing
         ↓
 command handlers    (application layer) — pull from the application
-                                          modules: config_get(), ring buffer, ...
+                                          modules: application context config, ring buffer, ...
         ↓
 command_encoder — message → transport-ready line
         ↓
@@ -36,8 +36,8 @@ Two layers with a strict wall between them:
 * **Protocol layer** (this directory, pure C, no application header, no hardware):
   the line reader and everything below — fully testable on the host.
 * **Application layer**: the command handlers, in [../handlers/](../handlers/). Handlers
-  are pre-wired to the application modules through typed accessors (`config_get()`,
-  ring buffer API, ...) and never receive dependencies through the dispatcher.
+  are pre-wired to the application modules through typed accessors (the application
+  context config, ring buffer API, ...) and never receive dependencies through the dispatcher.
 
 ## Files
 

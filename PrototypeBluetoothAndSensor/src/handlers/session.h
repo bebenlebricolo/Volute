@@ -61,7 +61,7 @@ typedef struct
 } command_session_t;
 
 /**
- * @brief Typed access to the single session instance (same pattern as config_get()).
+ * @brief Typed access to the single session instance (owned by this module, see session.c).
  * @return the session instance
  */
 command_session_t* session_get(void);

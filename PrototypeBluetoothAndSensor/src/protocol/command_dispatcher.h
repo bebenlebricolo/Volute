@@ -23,7 +23,7 @@ extern "C" {
 /**
  * @brief Command handler contract.
  * Handlers are application-layer components: each of them is pre-wired to the application
- * modules it needs (typed accessors such as config_get(), ring buffer API, ...) and never
+ * modules it needs (typed accessors such as the application context config, ring buffer API, ...) and never
  * receives dependencies through the dispatcher. They are serialization-agnostic: they
  * decode the argument tokens themselves (the arguments view is mutable, split in place
  * is allowed) and write the response payload (text, grammar of the command's OK frame)

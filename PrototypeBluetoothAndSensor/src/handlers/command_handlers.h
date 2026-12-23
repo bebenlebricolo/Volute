@@ -11,10 +11,10 @@ extern "C" {
 /**
  * @brief Application-layer command handlers.
  * Each handler is pre-wired to the application modules it needs (typed accessors such as
- * application context, config API, ring buffer API, ...): the dispatcher routes requests to them and carries
+ * the application context config, ring buffer API, session API, ...): the dispatcher routes requests to them and carries
  * no dependency. They never touch the transport or the wire format.
- * Pure C, like the application modules they are pre-wired to (the config module today;
- * ring buffer / session / RTC through pure-C accessors once those land): the handler
+ * Pure C, like the application modules they are pre-wired to (config, ring buffer and
+ * session are pure C too; RTC through a pure-C accessor once it lands): the handler
  * table is consumed by the C dispatcher through C linkage.
  *
  * Wire rules (see the protocol doc): frame type and command names are matched strictly

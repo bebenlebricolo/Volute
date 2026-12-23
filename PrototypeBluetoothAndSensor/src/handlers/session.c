@@ -44,6 +44,7 @@ bool session_event_handlers_clear(void)
 {
     event_handler.session_cleared_event = NULL;
     event_handler.session_opened_event = NULL;
+    return true;
 }
 
 

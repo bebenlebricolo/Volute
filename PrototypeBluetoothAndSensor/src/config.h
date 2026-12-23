@@ -136,8 +136,8 @@ bool auto_logging_rate_from_string(uint8_t str_length, const char* rate_str, aut
 
 /**
  * @brief Configuration structure for the application firmware.
- * @note plain C struct: the firmware defaults are set on the single instance owned by
- *  the config module (see config.c).
+ * @note plain C struct: the firmware defaults are set by config_init() on the instance
+ *  held by the application context (app_context_t.config, see app_context.c).
  */
 typedef struct
 {

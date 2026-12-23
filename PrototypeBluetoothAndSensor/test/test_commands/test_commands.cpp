@@ -67,10 +67,8 @@ static void push_test_sample(const uint16_t index,
 
 void setUp(void)
 {
-    // Handlers are pre-wired to the application modules: reset the shared configuration
-    // state each test relies on.
-    config_init(config_get());
-
+    // Handlers are pre-wired to the application context: app_context_init resets the
+    // configuration state each test relies on (config_init on the context config).
     app_context_init(&test_context);
     ring_buffer_init(&test_context.ring_buffer, test_storage, 8U);
     command_handlers_init(&test_context);
@@ -373,11 +371,6 @@ void test_encoder_event_frame(void)
 // dispatcher: routing and response formatting (real handlers, static table)
 // ---------------------------------------------------------------------------
 
-void test_config_accessor_returns_single_instance(void)
-{
-    TEST_ASSERT_EQUAL_PTR(config_get(), config_get());
-}
-
 void test_dispatch_unknown_command(void)
 {
     command_message_t msg{};
@@ -411,13 +404,13 @@ void test_dispatch_set_mode(void)
     TEST_ASSERT_EQUAL_UINT32(strlen("OK|SET_MODE|42|SERVER\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
     TEST_ASSERT_EQUAL_STRING("OK|SET_MODE|42|SERVER\n", line);
 
-    // The handler applied the mode through the application config module
-    TEST_ASSERT_EQUAL_INT(MODE_SERVER, config_get()->working_mode);
+    // The handler applied the mode through the application context config
+    TEST_ASSERT_EQUAL_INT(MODE_SERVER, test_context.config.working_mode);
 
     // And back to auto-logging
     TEST_ASSERT_TRUE(parse_copy("CMD|SET_MODE|43|auto", &msg));
     TEST_ASSERT_EQUAL_UINT32(strlen("OK|SET_MODE|43|AUTO\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
-    TEST_ASSERT_EQUAL_INT(MODE_AUTO_LOGGING, config_get()->working_mode);
+    TEST_ASSERT_EQUAL_INT(MODE_AUTO_LOGGING, test_context.config.working_mode);
 }
 
 void test_dispatch_set_mode_bad_args(void)
@@ -430,7 +423,7 @@ void test_dispatch_set_mode_bad_args(void)
     TEST_ASSERT_EQUAL_STRING("ERR|SET_MODE|9|BAD_ARGS\n", line);
 
     // Invalid token: the configuration is left untouched
-    TEST_ASSERT_EQUAL_INT(MODE_AUTO_LOGGING, config_get()->working_mode);
+    TEST_ASSERT_EQUAL_INT(MODE_AUTO_LOGGING, test_context.config.working_mode);
 }
 
 void test_dispatch_get_info(void)
@@ -497,7 +490,7 @@ void test_dispatch_set_and_get_window_size(void)
     TEST_ASSERT_TRUE(parse_copy("CMD|SET_WINDOW_SIZE|23|3", &msg));
     TEST_ASSERT_EQUAL_UINT32(strlen("OK|SET_WINDOW_SIZE|23|\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
     TEST_ASSERT_EQUAL_STRING("OK|SET_WINDOW_SIZE|23|\n", line);
-    TEST_ASSERT_EQUAL_UINT8(3U, config_get()->smoothing_window_size);
+    TEST_ASSERT_EQUAL_UINT8(3U, test_context.config.smoothing_window_size);
 
     TEST_ASSERT_TRUE(parse_copy("CMD|GET_WINDOW_SIZE|24|", &msg));
     TEST_ASSERT_EQUAL_UINT32(strlen("OK|GET_WINDOW_SIZE|24|TEMP1=3,TEMP2=3\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
@@ -511,7 +504,97 @@ void test_dispatch_set_and_get_window_size(void)
     TEST_ASSERT_TRUE(parse_copy("CMD|GET_WINDOW_SIZE|26|", &msg));
     TEST_ASSERT_EQUAL_UINT32(strlen("OK|GET_WINDOW_SIZE|26|TEMP1=3,TEMP2=3\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
     TEST_ASSERT_EQUAL_STRING("OK|GET_WINDOW_SIZE|26|TEMP1=3,TEMP2=3\n", line);
-    TEST_ASSERT_EQUAL_UINT8(3U, config_get()->smoothing_window_size);
+    TEST_ASSERT_EQUAL_UINT8(3U, test_context.config.smoothing_window_size);
+}
+
+void test_dispatch_set_and_get_smoothing(void)
+{
+    command_message_t msg{};
+    char line[256] = {0};
+
+    // Both-sensors form: "0" | "1"
+    TEST_ASSERT_TRUE(parse_copy("CMD|SET_SMOOTHING|30|0", &msg));
+    TEST_ASSERT_EQUAL_UINT32(strlen("OK|SET_SMOOTHING|30|\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
+    TEST_ASSERT_EQUAL_STRING("OK|SET_SMOOTHING|30|\n", line);
+    TEST_ASSERT_FALSE(test_context.config.smoothing_enabled);
+
+    TEST_ASSERT_TRUE(parse_copy("CMD|SET_SMOOTHING|31|1", &msg));
+    TEST_ASSERT_EQUAL_UINT32(strlen("OK|SET_SMOOTHING|31|\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
+    TEST_ASSERT_TRUE(test_context.config.smoothing_enabled);
+
+    // Multi-sensor form: merged into the single shared flag (AND of the provided values)
+    TEST_ASSERT_TRUE(parse_copy("CMD|SET_SMOOTHING|32|TEMP1=1,TEMP2=0", &msg));
+    TEST_ASSERT_EQUAL_UINT32(strlen("OK|SET_SMOOTHING|32|\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
+    TEST_ASSERT_FALSE(test_context.config.smoothing_enabled);
+
+    TEST_ASSERT_TRUE(parse_copy("CMD|SET_SMOOTHING|33|TEMP2=1", &msg));
+    TEST_ASSERT_EQUAL_UINT32(strlen("OK|SET_SMOOTHING|33|\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
+    TEST_ASSERT_TRUE(test_context.config.smoothing_enabled);
+
+    // GET mirror: both-sensors form and single-sensor form
+    TEST_ASSERT_TRUE(parse_copy("CMD|GET_SMOOTHING|34|", &msg));
+    TEST_ASSERT_EQUAL_UINT32(strlen("OK|GET_SMOOTHING|34|TEMP1=1,TEMP2=1\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
+    TEST_ASSERT_EQUAL_STRING("OK|GET_SMOOTHING|34|TEMP1=1,TEMP2=1\n", line);
+
+    TEST_ASSERT_TRUE(parse_copy("CMD|GET_SMOOTHING|35|TEMP1", &msg));
+    TEST_ASSERT_EQUAL_UINT32(strlen("OK|GET_SMOOTHING|35|TEMP1=1\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
+    TEST_ASSERT_EQUAL_STRING("OK|GET_SMOOTHING|35|TEMP1=1\n", line);
+}
+
+void test_dispatch_set_smoothing_bad_args(void)
+{
+    command_message_t msg{};
+    char line[256] = {0};
+
+    // Empty parameter: regression test — used to be silently accepted (decoded_count == 0)
+    // and disabled the smoothing while answering OK.
+    TEST_ASSERT_TRUE(parse_copy("CMD|SET_SMOOTHING|40|TEMP1=", &msg));
+    TEST_ASSERT_EQUAL_UINT32(strlen("ERR|SET_SMOOTHING|40|BAD_ARGS\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
+    TEST_ASSERT_EQUAL_STRING("ERR|SET_SMOOTHING|40|BAD_ARGS\n", line);
+
+    // Non binary value
+    TEST_ASSERT_TRUE(parse_copy("CMD|SET_SMOOTHING|41|TEMP1=5", &msg));
+    TEST_ASSERT_EQUAL_UINT32(strlen("ERR|SET_SMOOTHING|41|BAD_ARGS\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
+
+    // Too many digits for a binary flag
+    TEST_ASSERT_TRUE(parse_copy("CMD|SET_SMOOTHING|42|TEMP1=12", &msg));
+    TEST_ASSERT_EQUAL_UINT32(strlen("ERR|SET_SMOOTHING|42|BAD_ARGS\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
+
+    // Unknown marker
+    TEST_ASSERT_TRUE(parse_copy("CMD|SET_SMOOTHING|43|FOO=1", &msg));
+    TEST_ASSERT_EQUAL_UINT32(strlen("ERR|SET_SMOOTHING|43|BAD_ARGS\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
+
+    // All rejected: the configuration is left untouched (default is smoothing enabled)
+    TEST_ASSERT_TRUE(test_context.config.smoothing_enabled);
+}
+
+void test_dispatch_numeric_args_are_strict(void)
+{
+    command_message_t msg{};
+    char line[256] = {0};
+
+    // strtoul/strtod silently accept leading whitespace and signs: rejected now.
+    TEST_ASSERT_TRUE(parse_copy("CMD|SET_WINDOW_SIZE|50| 3", &msg));
+    TEST_ASSERT_EQUAL_UINT32(strlen("ERR|SET_WINDOW_SIZE|50|BAD_ARGS\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
+    TEST_ASSERT_EQUAL_STRING("ERR|SET_WINDOW_SIZE|50|BAD_ARGS\n", line);
+
+    TEST_ASSERT_TRUE(parse_copy("CMD|SET_WINDOW_SIZE|51|+3", &msg));
+    TEST_ASSERT_EQUAL_UINT32(strlen("ERR|SET_WINDOW_SIZE|51|BAD_ARGS\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
+
+    // strtod("nan") used to pass the range checks (NaN comparisons are always false)
+    TEST_ASSERT_TRUE(parse_copy("CMD|SET_TEMP_CAL|52|nan", &msg));
+    TEST_ASSERT_EQUAL_UINT32(strlen("ERR|SET_TEMP_CAL|52|BAD_ARGS\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
+
+    // Negative epoch: also rejected on 32-bit targets (strtoull fix)
+    TEST_ASSERT_TRUE(parse_copy("CMD|SET_TIME|53|-1", &msg));
+    TEST_ASSERT_EQUAL_UINT32(strlen("ERR|SET_TIME|53|BAD_ARGS\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
+
+    // Valid inputs still behave as before
+    TEST_ASSERT_TRUE(parse_copy("CMD|SET_WINDOW_SIZE|54|3", &msg));
+    TEST_ASSERT_EQUAL_UINT32(strlen("OK|SET_WINDOW_SIZE|54|\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
+
+    TEST_ASSERT_TRUE(parse_copy("CMD|SET_TIME|55|1767225600", &msg));
+    TEST_ASSERT_EQUAL_UINT32(strlen("ERR|SET_TIME|55|NOT_IMPLEMENTED\n"), command_dispatcher_dispatch(&msg, line, sizeof(line)));
 }
 
 void test_dispatch_clear_memory(void)
@@ -583,7 +666,6 @@ int main(int argc, char* argv[])
     RUN_TEST(test_encoder_event_frame);
 
     // Dispatcher
-    RUN_TEST(test_config_accessor_returns_single_instance);
     RUN_TEST(test_dispatch_unknown_command);
     RUN_TEST(test_dispatch_not_implemented);
     RUN_TEST(test_dispatch_set_mode);
@@ -594,6 +676,9 @@ int main(int argc, char* argv[])
     RUN_TEST(test_dispatch_get_temp_with_sample);
     RUN_TEST(test_dispatch_get_temp_uncal_with_sample);
     RUN_TEST(test_dispatch_set_and_get_window_size);
+    RUN_TEST(test_dispatch_set_and_get_smoothing);
+    RUN_TEST(test_dispatch_set_smoothing_bad_args);
+    RUN_TEST(test_dispatch_numeric_args_are_strict);
     RUN_TEST(test_dispatch_clear_memory);
     RUN_TEST(test_dispatch_refuses_invalid_input);
 

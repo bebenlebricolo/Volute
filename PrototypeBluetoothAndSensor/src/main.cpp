@@ -84,7 +84,7 @@ static line_reader_handle_t bluetooth_reader;
 static line_reader_handle_t usb_reader;
 
 // Firmware configuration (smoothing window size, sensor refresh rate, logging rate,
-// working mode) lives in the config module: use application_context.config to access it.
+// working mode) lives in the application context: use application_context.config to access it.
 
 // Hardware SPI driver for the two temperature probes using MAX6675 chip (MbedSPI ctor takes Arduino pin numbers).
 arduino::MbedSPI spi_bus(PIN_MAX_MISO, PIN_MAX_MOSI, PIN_MAX_SCK);
@@ -494,7 +494,7 @@ static void handle_bluetooth_rx_message(BluetoothSppDevice& bt_spp)
 }
 
 // ---------------------------------------------------------------------------
-// Temperature sampling and auto-logging: periods driven by the config module
+// Temperature sampling and auto-logging: periods driven by the application context config
 // (SET_SENSOR_RATE / SET_LOG_RATE), re-read on every call so rate changes apply immediately.
 // ---------------------------------------------------------------------------
 

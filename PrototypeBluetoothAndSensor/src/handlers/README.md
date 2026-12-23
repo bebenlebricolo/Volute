@@ -7,8 +7,8 @@ declared or implemented — by the dispatcher (`command_dispatcher.c`, see
 [../protocol/README.md](../protocol/README.md) for the protocol layer and the pipeline).
 
 Handlers are application-layer components: each of them is pre-wired to the application
-modules it needs through typed accessors — `application_context.config` (config module), the ring
-buffer API, later the transfer session — and never receives dependencies through the
+modules it needs through typed accessors — `application_context.config`, the ring
+buffer API, the session API — and never receives dependencies through the
 dispatcher. They decode the argument tokens themselves, write the response payload into
 the dispatcher scratch buffer, and return a `command_error_t` (`CMD_ERR_OK` = success).
 
@@ -19,14 +19,14 @@ Rules of the house:
 * Never touch hardware directly (Arduino/hal calls): samples come from the ring buffer,
   time from an RTC module, ... That is what keeps every handler testable on the host
   (`pio test -e native`).
-* Pure C, like the application modules they are pre-wired to (the config module today;
-  the ring buffer is C++ and will only be reachable through a pure-C bridge). The C++ of
-  the project is confined to the Arduino glue (`main.cpp`).
+* Pure C, like the application modules they are pre-wired to (config, ring buffer,
+  session). The C++ of the project is confined to the Arduino glue (`main.cpp`).
 * A new command is: an enum entry (`commands.h`), a wire name (resolver table), a handler
   here, and an entry in `command_handler_table` (`command_handler_table.c`).
 
-Wired handlers: `cmd_get_info`, `cmd_set_mode`, `cmd_get_status`, `cmd_is_paginated_session`,
-`cmd_cancel_paginated_session`, the refresh-rate / sliding-window / smoothing /
-logging-rate get+set pairs. The remaining commands have draft handlers returning
-`CMD_ERR_NOT_IMPLEMENTED` (ring buffer C bridge, paginated session, RTC, calibration
-subsystems not wired yet) and are not in the table.
+All 20 commands of the `command_t` enum have an entry in `command_handler_table`.
+Fully wired handlers: `cmd_get_info`, `cmd_set_mode`, `cmd_get_status`, `cmd_is_paginated_session`,
+`cmd_cancel_paginated_session`, `cmd_get_temp`, `cmd_get_temp_uncalibrated`, `cmd_clear_memory`,
+the refresh-rate / sliding-window / smoothing / logging-rate get+set pairs. The remaining
+commands have draft handlers returning `CMD_ERR_NOT_IMPLEMENTED` (calibration, sample
+addressing, paginated range, RTC subsystems not wired yet).

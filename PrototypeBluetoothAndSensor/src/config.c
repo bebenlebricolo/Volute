@@ -1,6 +1,7 @@
-// Config module: owns the single firmware configuration instance.
-// Application-side code (command handlers, main loop) accesses it through application context
-// (typed accessor), never through a shared global.
+// Config module: configuration types, enum <-> string lookups and defaults (config_init).
+// The configuration instance itself lives in the application context (app_context_t.config):
+// application-side code (command handlers, main loop) accesses it through that context,
+// never through a shared global.
 
 #include <stddef.h>
 #include <string.h>
